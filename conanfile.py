@@ -8,6 +8,13 @@ class Mm6rConan(ConanFile):
     name = "mm6r"
     settings = "os", "arch", "compiler", "build_type"
 
+    def configure(self):
+        if self.settings.os == "Linux":
+            # Shared, SDL loads them (and libdecor) when it starts, those of the
+            # player's system; static, the program would need the build's own.
+            self.options["wayland/*"].shared = True
+            self.options["xkbcommon/*"].shared = True
+
     def requirements(self):
         self.requires("sdl/3.4.16")
         if self.settings.os == "Linux":
