@@ -92,8 +92,31 @@ TEST_CASE("inflate rejects a wrong size and corrupt data") {
     CHECK(result.error().context.find("broken.txt") != std::string::npos);
 }
 
+TEST_CASE("inflate takes a whole stream whose checksum alone is wrong") {
+    // As cd3.blv and d08.blv of the GOG copy's Games.lod are.
+    const std::string text = "A dungeon changed without its checksum, changed, changed, changed.";
+    auto packed = deflate(text);
+    packed.back() ^= std::byte{0xFF};
+    const auto out = inflate(packed, text.size(), "d08.blv");
+    REQUIRE(out.ok());
+    CHECK(asString(out.value()) == text);
+    // Not of the size said, or cut short: still an error.
+    CHECK_FALSE(inflate(packed, text.size() + 1, "d08.blv").ok());
+    CHECK_FALSE(inflate(packed, text.size() - 1, "d08.blv").ok());
+    packed.resize(packed.size() - 6);
+    CHECK_FALSE(inflate(packed, text.size(), "d08.blv").ok());
+}
+
 TEST_CASE("unpackMapEntry reads the size header and the stream") {
     const auto result = unpackMapEntry(mapEntry(kText), "d01.blv");
+    REQUIRE(result.ok());
+    CHECK(asString(result.value()) == std::string(kText));
+}
+
+TEST_CASE("unpackMapEntry reads a map whose checksum is wrong and whose data is whole") {
+    auto entry = mapEntry(kText);
+    entry.back() ^= std::byte{0xFF};
+    const auto result = unpackMapEntry(entry, "d08.blv");
     REQUIRE(result.ok());
     CHECK(asString(result.value()) == std::string(kText));
 }

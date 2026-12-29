@@ -1,5 +1,6 @@
 #include "mm6r/data/lod_entry.h"
 
+#include "mm6r/core/log.h"
 #include "mm6r/data/binary_reader.h"
 
 #include <zlib.h>
@@ -19,6 +20,30 @@ namespace {
 constexpr std::size_t kFileHeaderSize = 48;
 constexpr std::size_t kMaxSize = std::numeric_limits<uLong>::max();
 
+// `compressed` into `out` with its checksum not looked at; true when the
+// stream comes to its own end and fills `out` exactly. The GOG copy's
+// Games.lod has two maps (cd3.blv, d08.blv) that are whole but for it.
+bool inflateUnchecked(std::span<const std::byte> compressed, std::span<std::byte> out) {
+    // zlib counts in uInt here; no entry of the game comes near that.
+    if (compressed.size() > std::numeric_limits<uInt>::max() ||
+        out.size() > std::numeric_limits<uInt>::max()) {
+        return false;
+    }
+    z_stream stream{};
+    std::vector<std::byte> in(compressed.begin(), compressed.end()); // zlib's pointer is not to const
+    stream.next_in = reinterpret_cast<Bytef*>(in.data());
+    stream.avail_in = static_cast<uInt>(in.size());
+    stream.next_out = reinterpret_cast<Bytef*>(out.data());
+    stream.avail_out = static_cast<uInt>(out.size());
+    if (inflateInit(&stream) != Z_OK) {
+        return false;
+    }
+    const bool whole = inflateValidate(&stream, 0) == Z_OK && ::inflate(&stream, Z_FINISH) == Z_STREAM_END &&
+                       stream.avail_out == 0;
+    inflateEnd(&stream);
+    return whole;
+}
+
 } // namespace
 
 Result<std::vector<std::byte>> inflate(std::span<const std::byte> compressed, std::size_t unpackedSize,
@@ -31,6 +56,10 @@ Result<std::vector<std::byte>> inflate(std::span<const std::byte> compressed, st
     const int status =
         uncompress(reinterpret_cast<Bytef*>(out.data()), &outSize,
                    reinterpret_cast<const Bytef*>(compressed.data()), static_cast<uLong>(compressed.size()));
+    if (status == Z_DATA_ERROR && inflateUnchecked(compressed, out)) {
+        core::logger("data")->warn("{}: its checksum is wrong, its data is whole", name);
+        return out;
+    }
     if (status != Z_OK) {
         return makeError(std::format("zlib error {} ({} bytes expected)", status, unpackedSize),
                          std::string(name));
