@@ -98,7 +98,33 @@ const std::vector<ActionInfo>& infos() {
     return table;
 }
 
+// `text` as UTF-8, which JSON must be: the game's names are of one byte a
+// letter (typed_text.h), so what is not UTF-8 yet is taken as Latin-1.
+std::string utf8Of(const std::string& text) {
+    using Json = nlohmann::json;
+    const Json json(text);
+    // Nothing to leave out: UTF-8 already.
+    if (json.dump(-1, ' ', false, Json::error_handler_t::ignore) ==
+        json.dump(-1, ' ', false, Json::error_handler_t::replace)) {
+        return text;
+    }
+    std::string out;
+    for (const char letter : text) {
+        const auto code = static_cast<unsigned char>(letter);
+        if (code < 0x80U) {
+            out.push_back(letter);
+        } else {
+            out.push_back(static_cast<char>(0xC0U | (code >> 6U)));
+            out.push_back(static_cast<char>(0x80U | (code & 0x3FU)));
+        }
+    }
+    return out;
+}
+
 nlohmann::ordered_json valueJson(const ActionValue& value) {
+    if (const auto* text = std::get_if<std::string>(&value)) {
+        return utf8Of(*text);
+    }
     return std::visit([](const auto& v) { return nlohmann::ordered_json(v); }, value);
 }
 
