@@ -50,6 +50,18 @@ TEST_CASE("The log of the actions goes into the save's lines and back") {
     CHECK(mm6r::game::readActionLog(mixed) == entries);
 }
 
+TEST_CASE("a name in the game's own bytes (an umlaut) is written, as UTF-8") {
+    const std::vector<ActionEntry> entries{{.action = Action::CharacterCreated,
+                                            .host = "2026-12-20 14:00:00",
+                                            .ticks = 0,
+                                            .map = "oute3.odm",
+                                            .params = {{"name", std::string("J\xF6rg")}}}};
+    const auto text = mm6r::game::writeActionLog(entries);
+    CHECK(text.find("J\xC3\xB6rg") != std::string::npos);
+    // Read back and written again it stays as it is.
+    CHECK(mm6r::game::writeActionLog(mm6r::game::readActionLog(text)) == text);
+}
+
 TEST_CASE("hostTime gives the date and the time of the computer") {
     const auto now = mm6r::game::hostTime();
     REQUIRE(now.size() == 19);
