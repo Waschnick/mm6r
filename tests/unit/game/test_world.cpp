@@ -2273,6 +2273,45 @@ TEST_CASE("World takes the party into another map where an event sends it") {
     CHECK(world.party().yaw == doctest::Approx(std::numbers::pi_v<float>));
 }
 
+TEST_CASE("World: a move to another map takes from its Party Start the numbers it names as 0") {
+    const auto arrive = [](const std::vector<int>& move) {
+        auto maps = roomWithMove(move);
+        mm6r::data::BlvDecoration start;
+        start.name = "Party Start";
+        start.position = {1000, 2000, 30};
+        start.rotation = 512; // a quarter turn
+        maps.outdoorDecorations = {start};
+        World world(maps, kTravel);
+        REQUIRE(world.enter("d01.blv", {.position = {120.0f, 30.0f, 0.0f}, .yaw = 1.0f}).ok());
+        REQUIRE(world.act({100.0f, 0.0f, 100.0f}, {-1.0f, 0.0f, 0.0f}, 384.0f));
+        if (world.leaving()) {
+            REQUIRE(world.goThrough().ok());
+        }
+        REQUIRE(world.mapFile() == "oute3.odm");
+        return world.party();
+    };
+    constexpr float kQuarter = std::numbers::pi_v<float> / 2.0f;
+    const auto all = arrive(moveArgs(0, 0, 0, 0, "OutE3.Odm"));
+    CHECK(all.position == Vec3(1000.0f, 2000.0f, 30.0f));
+    CHECK(all.yaw == doctest::Approx(kQuarter));
+    // A way out asked first (dialog 6), its yaw alone 0.
+    const auto out = arrive(moveArgs(-700, 800, 96, 0, "OutE3.Odm", 0, 6));
+    CHECK(out.position == Vec3(-700.0f, 800.0f, 96.0f));
+    CHECK(out.yaw == doctest::Approx(kQuarter));
+    const auto some = arrive(moveArgs(0, 800, 0, 1024, "OutE3.Odm"));
+    CHECK(some.position == Vec3(1000.0f, 800.0f, 30.0f));
+    CHECK(some.yaw == doctest::Approx(2.0f * kQuarter));
+}
+
+TEST_CASE("World: a move on the same map that names no direction keeps the party's") {
+    const auto maps = roomWithMove(moveArgs(250, -40, 0, 0, "0"));
+    World world(maps, kTravel);
+    REQUIRE(world.enter("d01.blv", {.position = {120.0f, 30.0f, 5.0f}, .yaw = 1.0f}).ok());
+    REQUIRE(world.act({100.0f, 0.0f, 100.0f}, {-1.0f, 0.0f, 0.0f}, 384.0f));
+    CHECK(world.party().position == Vec3(250.0f, -40.0f, 0.0f));
+    CHECK(world.party().yaw == doctest::Approx(1.0f));
+}
+
 TEST_CASE("World leaves the party where it is when the map an event sends it to is missing") {
     const auto maps = roomWithMove(moveArgs(-1000, 2000, 30, 1024, "nowhere.odm"));
     World world(maps, kTravel);
@@ -2299,6 +2338,11 @@ TEST_CASE("partyStart finds the Party Start decoration of a map") {
     CHECK(placement.position.z == doctest::Approx(30.0f));
     CHECK(placement.yaw == doctest::Approx(std::numbers::pi_v<float> / 2.0f));
     CHECK_FALSE(mm6r::game::partyStart(std::span(decorations).first(1)).has_value());
+    // Without a rotation it faces by its degrees.
+    start.rotation = 0;
+    start.unknown14[3] = 180;
+    const auto turned = mm6r::game::partyStart(std::span(&start, 1));
+    CHECK(turned.value_or(mm6r::game::Placement{}).yaw == doctest::Approx(std::numbers::pi_v<float>));
 }
 
 TEST_CASE("World::enterAtStart puts the party at the map's Party Start, and fails without one") {
@@ -2786,6 +2830,37 @@ TEST_CASE("game: the events of New Sorpigal take the party into Gharik's Forge a
     CHECK(world.mapFile() == "oute3.odm");
     CHECK(world.party().position.x == doctest::Approx(15585.0f));
     CHECK(world.party().position.y == doctest::Approx(11125.0f));
+}
+
+TEST_CASE("game: a move of a map's event arrives as the Party Start of the next stands where it names 0" *
+          doctest::skip(!mm6r::test::hasData())) {
+    const auto maps = mm6r::game::LodMapSource::open(*mm6r::test::dataPath());
+    REQUIRE(maps.ok());
+    const auto startOf = [&maps](const char* file) {
+        World there(maps.value(), kTravel);
+        REQUIRE(there.enterAtStart(file).ok());
+        return there.party();
+    };
+    World world(maps.value(), kTravel);
+    REQUIRE(world.enter("outb3.odm", {}).ok());
+    world.runEvent(91); // to New Sorpigal's map, all of it 0
+    REQUIRE(world.mapFile() == "oute3.odm");
+    CHECK(world.party().position == startOf("oute3.odm").position);
+    CHECK(world.party().yaw == doctest::Approx(startOf("oute3.odm").yaw));
+
+    // Ways out that name the place and no direction.
+    REQUIRE(world.enter("d11.blv", {.position = Vec3(0.0f), .yaw = 1.0f}).ok());
+    world.runEvent(60);
+    REQUIRE(world.goThrough().ok());
+    REQUIRE(world.mapFile() == "outd3.odm");
+    CHECK(world.party().position == Vec3(-19677.0f, -17439.0f, 96.0f));
+    CHECK(world.party().yaw == doctest::Approx(startOf("outd3.odm").yaw));
+    REQUIRE(world.enter("d15.blv", {.position = Vec3(0.0f), .yaw = 1.0f}).ok());
+    world.runEvent(50);
+    REQUIRE(world.goThrough().ok());
+    REQUIRE(world.mapFile() == "outc1.odm");
+    CHECK(world.party().position == Vec3(-18638.0f, -5133.0f, 64.0f));
+    CHECK(world.party().yaw == doctest::Approx(startOf("outc1.odm").yaw));
 }
 
 TEST_CASE("game: World loads the maps of games.lod" * doctest::skip(!mm6r::test::hasData())) {

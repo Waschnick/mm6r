@@ -134,6 +134,22 @@ struct StepResult {
 // decorations; nullopt if there is none.
 [[nodiscard]] std::optional<Placement> partyStart(std::span<const data::BlvDecoration> decorations);
 
+// Where a move puts the party: the numbers it names, the others those of the
+// Party Start of the map entered or, on the same map, the party's own.
+struct Destination {
+    std::optional<float> x;
+    std::optional<float> y;
+    std::optional<float> z;
+    std::optional<float> yaw;
+
+    [[nodiscard]] static Destination at(const Placement& placement);
+    // A MoveToMap names none with a 0 (read from the exe); on the same map
+    // only its yaw does: a height kept there may lie under the floor.
+    [[nodiscard]] static Destination of(const data::EvtMoveToMap& move);
+    [[nodiscard]] bool named() const noexcept { return x || y || z || yaw; }
+    [[nodiscard]] Placement from(const Placement& base) const noexcept;
+};
+
 // A face's extent.
 struct FaceBox {
     Vec3 min{0.0f};
@@ -1520,8 +1536,8 @@ private:
     rules::CharacterItem* bagItem(std::size_t cell);
     friend class WorldEvents;
 
-    // enter and enterAtStart: the party at `placement`, or at the map's Party Start.
-    core::Result<void> load(std::string_view file, std::optional<Placement> placement);
+    // enter and enterAtStart: the party at `to`, what it does not name from the map's Party Start.
+    core::Result<void> load(std::string_view file, const Destination& to);
     void tellLeaving(std::string_view file);
     std::function<void()> m_leavingMap;
     std::string m_firstSky;
@@ -1818,7 +1834,7 @@ private:
     // file, empty for the current one.
     struct Move {
         std::string map;
-        Placement placement;
+        Destination to;
     };
     std::optional<Move> m_move;
     struct Entrance {
