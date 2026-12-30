@@ -803,21 +803,19 @@ core::Result<std::unique_ptr<InGame>> InGame::start(const assets::AssetCatalog& 
         game->m_startMap = newGame.map;
         return game;
     }
-    if (saved.game != nullptr) {
-        if (auto brought = game::bringSave(game->m_world, *saved.game, maps, rules.characters); !brought) {
-            return brought.error();
-        }
+    // Entered here, not behind the loading screen: with a save whose map does
+    // not read the caller keeps the game it has.
+    auto& world = game->m_world;
+    if (auto entered = saved.game == nullptr ? world.enterAtStart(newGame.map)
+                                             : game::goOnFrom(world, *saved.game, maps, rules.characters,
+                                                              newGame.map, saved.at);
+        !entered) {
+        return entered.error();
     }
     if (saved.behindLoading && game->m_loadingLayout) {
         game->m_startMap = newGame.map;
-        game->m_startAt = saved.at;
         game->m_startFresh = false;
         return game;
-    }
-    if (auto entered =
-            saved.at ? game->m_world.enter(newGame.map, *saved.at) : game->m_world.enterAtStart(newGame.map);
-        !entered) {
-        return entered.error();
     }
     if (auto shown = game->showMap(); !shown) {
         return shown.error();
@@ -841,16 +839,15 @@ core::Result<void> InGame::loadStart(float seconds) {
             // The screen is drawn before the first stage.
             return {};
         }
-        // The map's files first, then the parts of its view, a frame's share
-        // of them each frame; the ball by the bytes of what is done.
+        // The map's files first (a save's are read already, start()), then the
+        // parts of its view, a frame's share of them each frame; the ball by
+        // the bytes of what is done.
         if (m_startFresh) {
             m_world.setActionLog({}); // a new game's, from its start
             m_world.logParty(/*newGame=*/true);
-        }
-        if (auto entered =
-                m_startAt ? m_world.enter(m_startMap, *m_startAt) : m_world.enterAtStart(m_startMap);
-            !entered) {
-            return entered.error();
+            if (auto entered = m_world.enterAtStart(m_startMap); !entered) {
+                return entered.error();
+            }
         }
         m_mapWeight = std::max<std::uint64_t>(1, m_catalog->mapBytes(m_startMap));
         ++m_loadStage;
@@ -891,7 +888,6 @@ core::Result<void> InGame::loadStart(float seconds) {
         }
         m_loading.reset();
         m_startMap.clear();
-        m_startAt.reset();
         m_loadStage = 0;
         // A new game is saved at once (read from the exe: without a picture).
         if (std::exchange(m_startFresh, true)) {
@@ -3948,6 +3944,13 @@ void InGame::quickLoad() {
         m_loadAsked = m_playedFrom;
     } else {
         openLoad(/*overTitle=*/false);
+    }
+}
+
+void InGame::tellNotLoaded() {
+    if (m_characterWindow) {
+        m_message = m_characterWindow->strings().get("ui.notLoaded");
+        m_messageSeconds = kMessageSeconds;
     }
 }
 
@@ -10480,6 +10483,7 @@ core::Result<void> InGame::update(float seconds) {
     if (m_title) {
         silenceLoops();
         m_title->update(seconds);
+        m_messageSeconds = std::max(0.0f, m_messageSeconds - seconds);
         if (m_title->flow().stage() == TitleFlow::Stage::Load && !m_loadOpen && m_loadAsked == std::nullopt) {
             openLoad(/*overTitle=*/true);
         }
@@ -11442,6 +11446,10 @@ void InGame::draw(IVec2 viewport, IVec2 origin) {
         m_title->draw(*m_canvas, viewport);
         if (m_loadOpen) {
             drawLoad(viewport);
+        }
+        if (m_messageSeconds > 0.0f && m_infoPopup) {
+            m_infoPopup->drawMessage(*m_canvas, viewport, kCreationMessageAt, kCreationMessageWidth,
+                                     m_message);
         }
         return;
     }

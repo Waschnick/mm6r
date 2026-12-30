@@ -501,6 +501,8 @@ struct InGameCheck {
     // Whether the loading screen is up, and the map's view there yet.
     bool loadingShown() const { return game->m_loading != nullptr; }
     bool viewShown() const { return game->m_view != nullptr; }
+    std::string message() const { return game->m_messageSeconds > 0.0f ? game->m_message : std::string(); }
+    std::string words(const std::string& key) const { return game->m_characterWindow->strings().get(key); }
     bool saveOpen() const { return game->m_loadOpen; }
     // `spell` cast by whoever's turn it is at monster `target`, as the attack key casts.
     bool castAt(int spell, std::size_t target) { return game->castSpell(spell, target); }
@@ -1503,6 +1505,82 @@ TEST_CASE("game: a save loaded from the Load window loads behind the loading scr
     // No autosave of a new game made, nor anything else, in the saves.
     CHECK_FALSE(std::filesystem::exists(saves / "AutoSave.MM6"));
     maps.value().setSaved(nullptr);
+    std::filesystem::remove_all(saves);
+}
+
+TEST_CASE("game: a save whose map does not read is refused, the game there goes on and says so" *
+          doctest::skip(!mm6r::test::hasData())) {
+    const auto dir = *mm6r::test::dataPath();
+    const auto rules = mm6r::rules::loadRuleset(std::filesystem::path(MM6R_RULES_DIR), "mm6");
+    REQUIRE(rules.ok());
+    auto catalog = mm6r::assets::AssetCatalog::open(dir);
+    REQUIRE(catalog.ok());
+    catalog.value().setOwnImages(std::filesystem::path(MM6R_UI_DIR) / "images");
+    auto maps = mm6r::game::LodMapSource::open(dir);
+    REQUIRE(maps.ok());
+    const auto renderer = mm6r::render::Renderer::createWithoutWindow({640, 480});
+    REQUIRE(renderer.ok());
+    const auto& r = rules.value();
+    const auto saves = std::filesystem::temp_directory_path() / "mm6r-damaged-map-test";
+    std::filesystem::remove_all(saves);
+    std::filesystem::create_directories(saves);
+    auto running = InGame::start(catalog.value(), maps.value(), r, r.newGame, InGame::Opening::Create);
+    REQUIRE(running.ok());
+    InGameCheck::play(*running.value());
+    InGameCheck check{.rules = r, .game = std::move(running).value(), .met = {}};
+    check.savesInto(saves);
+    check.step();
+    check.saveInto(saves / "save000.mm6", "whole");
+    const auto whole = mm6r::game::openSave(saves / "save000.mm6");
+    REQUIRE(whole.ok());
+    const auto& from = *whole.value().files;
+
+    // The save with another map in its header, or its map's state cut.
+    const auto damaged = [&](const std::string& map, bool cut) {
+        std::vector<mm6r::data::LodFile> files;
+        for (const auto& entry : from.entries()) {
+            const auto bytes = from.data(entry);
+            files.push_back({.name = entry.name, .bytes = {bytes.begin(), bytes.end()}});
+            auto& stored = files.back().bytes;
+            if (entry.name == "header.bin") {
+                auto header = mm6r::data::writeSaveHeader({.name = "damaged", .map = map}, "header.bin");
+                REQUIRE(header.ok());
+                stored = std::move(header).value();
+            } else if (cut && entry.name == "oute3.ddm") {
+                auto packed = mm6r::data::packMapEntry(std::vector<std::byte>(1000), entry.name);
+                REQUIRE(packed.ok());
+                stored = std::move(packed).value();
+            }
+        }
+        const auto bytes = mm6r::data::writeLod(from.version(), from.description(), "chapter", files);
+        REQUIRE(bytes.ok());
+        const auto to = saves / "save001.mm6";
+        REQUIRE(mm6r::game::storeSave(to, bytes.value()).ok());
+        return to;
+    };
+    const auto loads = check.world().mapLoads();
+    for (const auto& [map, cut] :
+         {std::pair<std::string, bool>{"nomap.blv", false}, {"", false}, {"oute3.odm", true}}) {
+        CAPTURE(map);
+        const auto save = mm6r::game::openSave(damaged(map, cut));
+        REQUIRE(save.ok());
+        maps.value().setSaved(save.value().files);
+        auto newGame = r.newGame;
+        newGame.map = map;
+        const auto ticks = check.world().clock().ticks();
+        auto loaded =
+            InGame::start(catalog.value(), maps.value(), r, newGame, InGame::Opening::Given,
+                          {.game = &save.value(), .at = save.value().placement(), .behindLoading = true});
+        CHECK_FALSE(loaded.ok());
+        maps.value().setSaved(nullptr); // as the program puts them back
+        CHECK(check.world().clock().ticks() == ticks);
+        CHECK(check.world().mapFile() == "oute3.odm");
+        CHECK(check.world().mapLoads() == loads);
+        check.game->tellNotLoaded();
+        CHECK(check.message() == check.words("ui.notLoaded"));
+        check.step(10);
+        CHECK(check.viewShown());
+    }
     std::filesystem::remove_all(saves);
 }
 
