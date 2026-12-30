@@ -305,13 +305,13 @@ public:
     // Shows the screens before the game over it (a new game without
     // options): the intro, the title, the segue; then the creation screen,
     // or the party of Quick Start, or quits.
-    void openTitle(std::unique_ptr<TitleScreens> title) {
-        m_titleLayout = title->layout();
-        m_title = std::move(title);
+    void openTitle(TitleSetup title, bool intro) {
+        m_titleSetup = std::move(title);
+        m_title = TitleScreens::open(*m_catalog, *m_titleSetup, intro);
     }
     // The title Escape on the creation of the party goes back to (the exe's);
     // without it Escape there leaves the game.
-    void setTitleLayout(TitleLayout layout) { m_titleLayout = std::move(layout); }
+    void setTitle(TitleSetup title) { m_titleSetup = std::move(title); }
     // Where the original keeps its saves, which the Load and Save windows
     // list; with `autosaves` the game saves itself there too as the party
     // leaves a map (AutoSave.MM6, as the original).
@@ -950,7 +950,7 @@ private:
     std::vector<bool> m_acted;             // who acted this round (rules::nextToAct)
 
     std::unique_ptr<TitleScreens> m_title; // the screens before the game, until one is left
-    std::optional<TitleLayout> m_titleLayout;
+    std::optional<TitleSetup> m_titleSetup;
     // A fresh game's map, loaded once the party is made: a stage of it a
     // frame (entered, then shown) behind the loading screen.
     std::string m_startMap;

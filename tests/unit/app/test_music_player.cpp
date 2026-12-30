@@ -3,16 +3,17 @@
 #include <doctest/doctest.h>
 
 #include <cstddef>
-#include <cstdint>
 #include <filesystem>
-#include <fstream>
 #include <ostream>
 #include <string>
 #include <vector>
 
+#include "support/silent_wave.h"
+
 using mm6r::app::musicFile;
 using mm6r::app::musicFolder;
 using mm6r::app::MusicPlayer;
+using mm6r::test::writeWave;
 
 namespace {
 
@@ -30,33 +31,6 @@ struct Folder {
     Folder(const Folder&) = delete;
     Folder& operator=(const Folder&) = delete;
 };
-
-void put(std::ofstream& out, std::uint32_t value, int bytes) {
-    for (int i = 0; i < bytes; ++i) {
-        out.put(static_cast<char>((value >> (8 * i)) & 0xFFU));
-    }
-}
-
-// A tenth of a second of silence as a WAV file.
-void writeWave(const std::filesystem::path& file) {
-    constexpr std::uint32_t kSamples = 2205;
-    std::ofstream out(file, std::ios::binary);
-    out.write("RIFF", 4);
-    put(out, 36 + (kSamples * 2), 4);
-    out.write("WAVEfmt ", 8);
-    put(out, 16, 4);
-    put(out, 1, 2);
-    put(out, 1, 2);
-    put(out, 22050, 4);
-    put(out, 22050 * 2, 4);
-    put(out, 2, 2);
-    put(out, 16, 2);
-    out.write("data", 4);
-    put(out, kSamples * 2, 4);
-    for (std::uint32_t i = 0; i < kSamples * 2; ++i) {
-        out.put('\0');
-    }
-}
 
 } // namespace
 

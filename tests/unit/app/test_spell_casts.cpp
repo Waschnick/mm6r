@@ -1,5 +1,9 @@
 #include "mm6r/app/in_game.h"
+#include "mm6r/app/music_player.h"
+#include "mm6r/app/title_flow.h"
+#include "mm6r/app/title_screens.h"
 #include "mm6r/assets/asset_catalog.h"
+#include "mm6r/audio/mixer.h"
 #include "mm6r/game/map_source.h"
 #include "mm6r/platform/window.h"
 #include "mm6r/render/renderer.h"
@@ -14,6 +18,8 @@
 #include <cstdint>
 #include <filesystem>
 #include <format>
+#include <fstream>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <numbers>
@@ -27,6 +33,8 @@
 #include <vector>
 
 #include "support/data_path.h"
+#include "support/silent_wave.h"
+#include "support/temp_dir.h"
 
 namespace mm6r::app {
 
@@ -1382,6 +1390,61 @@ TEST_CASE("game: a shower cast at a monster far off rains on it, its stones high
         std::ranges::count_if(world.missiles(), [](const auto& m) { return m.shot != nullptr; });
     MESSAGE("monster ", *far, " missiles before ", before, " shot now ", stones);
     CHECK(stones == many);
+}
+
+TEST_CASE("game: Escape on the party's creation goes back to the title with its music" *
+          doctest::skip(!mm6r::test::hasData())) {
+    const auto dir = *mm6r::test::dataPath();
+    const auto rules = mm6r::rules::loadRuleset(std::filesystem::path(MM6R_RULES_DIR), "mm6");
+    REQUIRE(rules.ok());
+    auto catalog = mm6r::assets::AssetCatalog::open(dir);
+    REQUIRE(catalog.ok());
+    catalog.value().setOwnImages(std::filesystem::path(MM6R_UI_DIR) / "images");
+    const auto maps = mm6r::game::LodMapSource::open(dir);
+    REQUIRE(maps.ok());
+    const auto renderer = mm6r::render::Renderer::createWithoutWindow({640, 480});
+    REQUIRE(renderer.ok());
+    const auto& r = rules.value();
+    std::ifstream in(std::filesystem::path(MM6R_UI_DIR) / "title.json", std::ios::binary);
+    const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    const auto layout = mm6r::app::parseTitleLayout(text, "title.json");
+    REQUIRE(layout.ok());
+    constexpr int kMap = 4;
+    const mm6r::test::TempDir tracks;
+    for (const int track : {kMap, r.music.storyTrack, r.music.titleTrack}) {
+        mm6r::test::writeWave(tracks.path() / (std::to_string(track) + ".wav"));
+    }
+    const auto mixer = mm6r::audio::Mixer::open(true);
+    REQUIRE(mixer != nullptr);
+    mm6r::app::MusicPlayer music(mixer.get(), tracks.path(), r.music);
+    const mm6r::app::TitleSetup title{
+        .layout = layout.value(), .mixer = mixer.get(), .storySound = nullptr, .music = &music};
+    // By the title's New, then by the menu's New Game, which opens the
+    // creation at once with the map's track playing on.
+    using mm6r::platform::Key;
+    for (const bool byTitle : {true, false}) {
+        CAPTURE(byTitle);
+        music.play(kMap);
+        auto game = InGame::start(catalog.value(), maps.value(), r, r.newGame, InGame::Opening::Fresh);
+        REQUIRE(game.ok());
+        InGameCheck check{.rules = r, .game = std::move(game).value(), .met = {}};
+        check.game->setSounds(nullptr, mixer.get(), r.sounds);
+        check.game->setMusic(&music);
+        if (byTitle) {
+            check.game->openTitle(title, /*intro=*/false);
+            CHECK(music.track() == r.music.titleTrack);
+            check.presses(Key::N);
+            CHECK(music.track() == r.music.storyTrack);
+            check.presses(Key::C);
+        } else {
+            check.game->setTitle(title);
+        }
+        CHECK(music.track() == (byTitle ? r.music.storyTrack : kMap));
+        check.presses(Key::Escape);
+        CHECK(music.track() == r.music.titleTrack);
+        check.presses(Key::N);
+        CHECK(music.track() == r.music.storyTrack);
+    }
 }
 
 TEST_CASE("game: a save loaded from the Load window loads behind the loading screen, its bar going on, the "

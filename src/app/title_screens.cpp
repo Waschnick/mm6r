@@ -46,11 +46,9 @@ std::vector<std::string_view> partsOf(std::string_view text) {
 
 } // namespace
 
-std::unique_ptr<TitleScreens> TitleScreens::open(const assets::AssetCatalog& catalog, TitleLayout layout,
-                                                 bool intro, audio::Mixer* mixer, audio::Wave storySound,
-                                                 MusicPlayer* music) {
-    return std::unique_ptr<TitleScreens>(
-        new TitleScreens(catalog, std::move(layout), intro, mixer, std::move(storySound), music));
+std::unique_ptr<TitleScreens> TitleScreens::open(const assets::AssetCatalog& catalog, TitleSetup setup,
+                                                 bool intro) {
+    return std::unique_ptr<TitleScreens>(new TitleScreens(catalog, std::move(setup), intro));
 }
 
 TitleScreens::~TitleScreens() {
@@ -59,10 +57,9 @@ TitleScreens::~TitleScreens() {
     }
 }
 
-TitleScreens::TitleScreens(const assets::AssetCatalog& catalog, TitleLayout layout, bool intro,
-                           audio::Mixer* mixer, audio::Wave storySound, MusicPlayer* music)
-    : m_catalog(&catalog), m_mixer(mixer), m_storySound(std::move(storySound)), m_music(music),
-      m_layout(std::move(layout)), m_flow(intro ? m_layout.intro.size() : 0) {
+TitleScreens::TitleScreens(const assets::AssetCatalog& catalog, TitleSetup setup, bool intro)
+    : m_catalog(&catalog), m_mixer(setup.mixer), m_storySound(std::move(setup.storySound)),
+      m_music(setup.music), m_layout(std::move(setup.layout)), m_flow(intro ? m_layout.intro.size() : 0) {
     m_title = pictureOf(catalog, m_layout.title);
     for (int f = 0; f < m_layout.hoverFrames; ++f) {
         auto& frame = m_hover.emplace_back();
