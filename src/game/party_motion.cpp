@@ -12,9 +12,7 @@
 
 namespace mm6r::game {
 
-namespace {
-
-float moveParty(PartyBody& body, const MotionInput& input, const rules::Movement& movement, float seconds,
+float stepParty(PartyBody& body, const MotionInput& input, const rules::Movement& movement, float seconds,
                 const Surroundings& around) {
     Placement& at = body.placement;
     // Running turns and goes forward faster; back and to the side it walks
@@ -59,6 +57,9 @@ float moveParty(PartyBody& body, const MotionInput& input, const rules::Movement
     const Vec2 right{ahead.y, -ahead.x};
     const Vec3 from = at.position;
     const auto under = around.ground(from);
+    if (under) {
+        body.lastOverFloor = from;
+    }
     const bool sliding = body.onGround && under && under->steep;
     // On a steep slope the party walks, running or not (the exe's); back and
     // to the side it runs only with the knob.
@@ -125,11 +126,21 @@ float moveParty(PartyBody& body, const MotionInput& input, const rules::Movement
         at.position.x = from.x;
         at.position.y = from.y;
     }
+    const Vec3 stepped = at.position;
     if (around.pushOut) {
         at.position = around.pushOut(at.position);
     }
 
     std::optional<Ground> floor = around.ground(at.position);
+    // Wedged where the walls would push it off every floor, the party may go
+    // unpushed any way that is no deeper into them: else it is stuck there.
+    if (!floor && under && around.pushOut) {
+        const auto depth = [&](Vec3 feet) { return glm::length(around.pushOut(feet) - feet); };
+        if (const auto there = around.ground(stepped); there && depth(stepped) <= depth(from)) {
+            at.position = stepped;
+            floor = there;
+        }
+    }
     // A rise higher than a step stops the party.
     const bool tooHigh = floor && floor->height > from.z + movement.stepHeight;
     // Walking, the edge of water stops the party as an invisible wall, but
@@ -141,6 +152,9 @@ float moveParty(PartyBody& body, const MotionInput& input, const rules::Movement
         const auto under = around.ground(from);
         return !under || !under->water;
     };
+    // Off every floor the party does not go (read from the exe,
+    // 0x4647ee-0x464830): it would fall out of the map.
+    const bool offFloor = !floor && under;
     // Where the ceiling would not leave room for the party standing there
     // (but for the give of its rounded top, the exe's).
     const auto tooLow = [&] {
@@ -153,13 +167,18 @@ float moveParty(PartyBody& body, const MotionInput& input, const rules::Movement
         const auto ceiling = around.ceiling(Vec3(at.position.x, at.position.y, feet));
         return ceiling && *ceiling < feet + movement.height - movement.ceilingGive;
     };
-    // Over no floor at all (a gap between floors indoors) the party does not
-    // step (read from the exe: 0x4647ee-0x46483f), walking, jumping or flying.
-    const bool overNothing = around.floored && !around.floored(at.position);
-    if (tooHigh || overNothing || intoWater() || tooLow()) {
+    if (tooHigh || offFloor || intoWater() || tooLow()) {
         at.position.x = from.x;
         at.position.y = from.y;
         floor = around.ground(at.position);
+    }
+    // Over none before the step nor after it, the party is put back where it
+    // last had one (read from the exe, 0x463b3a-0x463b69).
+    if (!floor && body.lastOverFloor) {
+        at.position = *body.lastOverFloor;
+        body.verticalSpeed = 0.0f;
+        body.highest = at.position.z;
+        return 0.0f;
     }
     const float moved = std::hypot(at.position.x - from.x, at.position.y - from.y);
     body.aboveFloor = floor ? from.z - floor->height : std::numeric_limits<float>::max();
@@ -248,29 +267,6 @@ float moveParty(PartyBody& body, const MotionInput& input, const rules::Movement
         const float fell = body.highest - floor->height;
         body.highest = floor->height;
         return std::exchange(body.softLanding, false) ? 0.0f : std::max(fell, 0.0f);
-    }
-    return 0.0f;
-}
-
-} // namespace
-
-float stepParty(PartyBody& body, const MotionInput& input, const rules::Movement& movement, float seconds,
-                const Surroundings& around) {
-    const float fell = moveParty(body, input, movement, seconds, around);
-    if (!around.floored) {
-        return fell;
-    }
-    // Ending a step with a floor under it, the party's place is kept; with
-    // none (put there, or the step refused over a gap) it goes back to that
-    // place (read from the exe: kept at 0x463b6e, gone back to at 0x463b3a).
-    Placement& at = body.placement;
-    if (around.floored(at.position)) {
-        body.lastFloored = at.position;
-        return fell;
-    }
-    if (body.lastFloored) {
-        at.position = *body.lastFloored;
-        body.highest = at.position.z;
     }
     return 0.0f;
 }
@@ -416,10 +412,6 @@ Surroundings indoorSurroundings(const Collider& collider, const rules::Movement&
                 [&collider, &movement](Vec3 from, Vec3 to) {
                     return collider.walksInto(from, to, movement.radius, movement.height,
                                               movement.stepHeight);
-                },
-            .floored =
-                [&collider, &movement](Vec3 feet) {
-                    return collider.floorUnder(feet, feet.z + movement.height).has_value();
                 }};
 }
 

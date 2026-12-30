@@ -1,5 +1,8 @@
 #include "mm6r/game/collision.h"
+#include "mm6r/game/map_source.h"
 #include "mm6r/game/party_motion.h"
+#include "mm6r/game/world.h"
+#include "mm6r/rules/movement.h"
 
 #include <doctest/doctest.h>
 #include <glm/geometric.hpp>
@@ -7,10 +10,14 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <filesystem>
 #include <numbers>
 #include <optional>
 #include <ostream>
+#include <string>
+#include <vector>
 
+#include "support/data_path.h"
 #include "support/terrain_tiles.h"
 
 using mm6r::Vec3;
@@ -64,6 +71,19 @@ Surroundings flat(float height) {
     return ground([height](Vec3) { return height; });
 }
 
+// A floor at height 0 where `there`, and nothing at all elsewhere.
+Surroundings floorWhere(const std::function<bool(Vec3)>& there) {
+    return {.ground = [there](Vec3 p) -> std::optional<Ground> {
+                if (!there(p)) {
+                    return std::nullopt;
+                }
+                return Ground{};
+            },
+            .pushOut = {},
+            .ceiling = {},
+            .blocked = {}};
+}
+
 } // namespace
 
 TEST_CASE("stepParty turns and walks along the yaw") {
@@ -80,51 +100,6 @@ TEST_CASE("stepParty turns and walks along the yaw") {
     CHECK(body.placement.position.x == doctest::Approx(200.0f));
     stepParty(body, {.forward = -1.0f}, movement(), 0.25f, flat(0.0f));
     CHECK(body.placement.position.y == doctest::Approx(0.0f).epsilon(0.001));
-}
-
-namespace {
-
-// A floor west of x 100 only; none beyond (a gap between floors).
-Surroundings ledge() {
-    auto around = flat(0.0f);
-    around.ground = [](Vec3 p) -> std::optional<Ground> {
-        if (p.x >= 100.0f) {
-            return std::nullopt;
-        }
-        return Ground{.height = 0.0f, .steep = false, .water = false, .normal = Vec3(0.0f, 0.0f, 1.0f)};
-    };
-    around.floored = [](Vec3 p) { return p.x < 100.0f; };
-    return around;
-}
-
-} // namespace
-
-TEST_CASE("stepParty takes no step over no floor, walking or jumping, read from the exe") {
-    // 0x4647ee: a step whose end has no floor is not taken.
-    PartyBody body{.placement = {.position = {90.0f, 0.0f, 0.0f}}};
-    stepParty(body, {.forward = 1.0f}, movement(), 0.25f, ledge());
-    CHECK(body.placement.position.x == doctest::Approx(90.0f));
-    CHECK(body.onGround);
-    for (int i = 0; i < 300; ++i) {
-        stepParty(body, {.forward = 1.0f, .jump = (i % 60) < 30}, movement(), 1.0f / 60.0f, ledge());
-    }
-    CHECK(body.placement.position.x < 100.0f);
-    CHECK(body.placement.position.z > -1.0f);
-}
-
-TEST_CASE("stepParty puts a party over no floor back where it last had one, read from the exe") {
-    // 0x463b3a: no floor under the party, it goes back to the place kept at
-    // 0x463b6e, the last with a floor.
-    PartyBody body{.placement = {.position = {50.0f, 0.0f, 0.0f}}};
-    stepParty(body, {}, movement(), 1.0f / 60.0f, ledge());
-    body.placement.position = {300.0f, 0.0f, 0.0f};
-    stepParty(body, {}, movement(), 1.0f / 60.0f, ledge());
-    CHECK(body.placement.position.x == doctest::Approx(50.0f));
-    CHECK(body.placement.position.z == doctest::Approx(0.0f));
-    // Where nothing says what has a floor (outdoors), nothing is put back.
-    PartyBody free{.placement = {.position = {300.0f, 0.0f, 0.0f}}};
-    stepParty(free, {}, movement(), 1.0f / 60.0f, flat(0.0f));
-    CHECK(free.placement.position.x == doctest::Approx(300.0f));
 }
 
 TEST_CASE("stepParty adds forward and to the side, as the exe: faster diagonally") {
@@ -236,6 +211,147 @@ TEST_CASE("stepParty keeps its height where no ground is known") {
     CHECK(body.onGround);
     CHECK(body.placement.position.z == doctest::Approx(300.0f));
     CHECK(body.placement.position.x == doctest::Approx(80.0f));
+}
+
+TEST_CASE("stepParty takes no step that ends over no floor, on foot, by a jump or pushed by a wall") {
+    // A gap from 50 to 200, as between two floors of an indoor map.
+    const auto gap = floorWhere([](Vec3 p) { return p.x <= 50.0f || p.x >= 200.0f; });
+    PartyBody walks;
+    for (int i = 0; i < 30; ++i) {
+        stepParty(walks, {.forward = 1.0f}, movement(), 0.02f, gap);
+    }
+    CHECK(walks.onGround);
+    CHECK(walks.placement.position.x > 30.0f);
+    CHECK(walks.placement.position.x <= 50.0f);
+    // It is not held there.
+    stepParty(walks, {.forward = -1.0f}, movement(), 0.02f, gap);
+    CHECK(walks.placement.position.x <= 34.0f);
+
+    PartyBody jumps;
+    stepParty(jumps, {.jump = true}, movement(), 0.02f, gap);
+    float lowest = 0.0f;
+    for (int i = 0; i < 100; ++i) {
+        stepParty(jumps, {.forward = 1.0f}, movement(), 0.02f, gap);
+        lowest = std::min(lowest, jumps.placement.position.z);
+    }
+    CHECK(lowest == doctest::Approx(0.0f));
+    CHECK(jumps.onGround);
+    CHECK(jumps.placement.position.x <= 50.0f);
+
+    auto walled = gap;
+    walled.pushOut = [](Vec3 feet) { return feet.y > 5.0f ? Vec3(100.0f, feet.y, feet.z) : feet; };
+    PartyBody pushed;
+    pushed.placement.yaw = kPi / 2.0f; // north, where the wall pushes it aside over the gap
+    stepParty(pushed, {.forward = 1.0f}, movement(), 0.02f, walled);
+    CHECK(pushed.placement.position.x == doctest::Approx(0.0f));
+    CHECK(pushed.placement.position.y == doctest::Approx(0.0f));
+}
+
+TEST_CASE("stepParty wedged where the walls push it off the floor goes on the way out of them alone") {
+    // South of 20 the walls push it east over the gap, the farther the deeper it is in them.
+    auto wedge = floorWhere([](Vec3 p) { return p.x <= 50.0f; });
+    wedge.pushOut = [](Vec3 feet) {
+        return feet.y < 20.0f ? Vec3(feet.x + 80.0f - feet.y, feet.y, feet.z) : feet;
+    };
+    PartyBody body;
+    body.placement.yaw = -kPi / 2.0f; // south
+    stepParty(body, {.forward = 1.0f}, movement(), 0.02f, wedge);
+    CHECK(body.placement.position.x == doctest::Approx(0.0f));
+    CHECK(body.placement.position.y == doctest::Approx(0.0f));
+    for (int i = 0; i < 5; ++i) {
+        stepParty(body, {.forward = -1.0f}, movement(), 0.02f, wedge);
+    }
+    CHECK(body.placement.position.x == doctest::Approx(0.0f));
+    CHECK(body.placement.position.y == doctest::Approx(80.0f));
+}
+
+TEST_CASE("stepParty in the air over no floor puts the party back where it last had one, as the exe") {
+    PartyBody body;
+    body.placement.position = {40.0f, 0.0f, 0.0f};
+    stepParty(body, {.jump = true}, movement(), 0.02f, flat(0.0f));
+    REQUIRE_FALSE(body.onGround);
+    // The floor under it goes, as with a door that moves; there is one west of it.
+    const auto gone = floorWhere([](Vec3 p) { return p.x < 30.0f; });
+    for (int i = 0; i < 200; ++i) {
+        stepParty(body, {}, movement(), 0.02f, gone);
+    }
+    CHECK(body.placement.position.z == doctest::Approx(0.0f));
+    // It is not held there: a step onto a floor is taken.
+    for (int i = 0; i < 100; ++i) {
+        stepParty(body, {.forward = -1.0f}, movement(), 0.02f, gone);
+    }
+    CHECK(body.placement.position.x < 0.0f);
+    CHECK(body.placement.position.z == doctest::Approx(0.0f));
+    CHECK(body.onGround);
+}
+
+TEST_CASE("data: indoors the party keeps a floor under it at the gaps between floors" *
+          doctest::skip(!mm6r::test::hasData())) {
+    // Where a run, or a jump as it runs, led off every floor.
+    struct Gap {
+        std::string map;
+        Vec3 from;
+        mm6r::Vec2 towards;
+        bool jump;
+    };
+    const std::vector<Gap> gaps{
+        {"d01.blv", {12024.0f, 7129.0f, -723.0f}, {11979.0f, 7174.0f}, false},
+        {"d04.blv", {-1810.0f, 1568.0f, -3167.0f}, {-1642.0f, 1644.0f}, false},
+        {"d06.blv", {-6875.0f, 3769.0f, -543.0f}, {-6979.0f, 3824.0f}, false},
+        {"d18.blv", {5545.0f, 408.0f, -2080.0f}, {5490.0f, 320.0f}, false},
+        {"d20.blv", {72.0f, 3288.0f, 20.0f}, {27.0f, 3243.0f}, false},
+        {"t5.blv", {-5339.0f, -1603.0f, 33.0f}, {-5434.0f, -1573.0f}, false},
+        {"t6.blv", {695.0f, 503.0f, 2065.0f}, {840.0f, 492.0f}, false},
+        {"t7.blv", {-600.0f, -9000.0f, 73.0f}, {-603.0f, -9028.0f}, false},
+        {"cd1.blv", {132.0f, 16777.0f, -215.0f}, {302.0f, 16285.0f}, true},
+        {"cd2.blv", {15141.0f, 10245.0f, -179.0f}, {15141.0f, 10323.0f}, true},
+        {"d02.blv", {4064.0f, 4099.0f, -655.0f}, {4581.0f, 4657.0f}, true},
+        {"d03.blv", {430.0f, 1110.0f, -255.0f}, {293.0f, 1444.0f}, true},
+        {"d07.blv", {731.0f, 377.0f, 1.0f}, {523.0f, 181.0f}, true},
+        {"d09.blv", {293.0f, -3291.0f, 1.0f}, {1013.0f, -3291.0f}, true},
+        {"d10.blv", {4528.0f, -1829.0f, 257.0f}, {4645.0f, -1829.0f}, true},
+        {"d12.blv", {-2518.0f, 2753.0f, 1.0f}, {-2697.0f, 2892.0f}, true},
+        {"d16.blv", {4037.0f, 2507.0f, 257.0f}, {4757.0f, 2507.0f}, true},
+        {"d17.blv", {4392.0f, -18696.0f, 2305.0f}, {5160.0f, -18741.0f}, true},
+        {"hive.blv", {-553.0f, 7129.0f, 1.0f}, {-1321.0f, 7203.0f}, true},
+        {"pyramid.blv", {-7590.0f, 2552.0f, 623.0f}, {-7319.0f, 2824.0f}, true},
+        {"sci-fi.blv", {-11339.0f, 3073.0f, 197.0f}, {-11339.0f, 2354.0f}, true},
+        {"sewer.blv", {-17493.0f, 10821.0f, 1.0f}, {-18246.0f, 10853.0f}, true},
+        {"t1.blv", {-13353.0f, -16234.0f, -1008.0f}, {-14030.0f, -16486.0f}, true},
+        {"t4.blv", {-1987.0f, 859.0f, -63.0f}, {-1692.0f, 1092.0f}, true},
+        {"t8.blv", {178.0f, -2139.0f, 577.0f}, {923.0f, -2149.0f}, true},
+    };
+    const auto maps = mm6r::game::LodMapSource::open(*mm6r::test::dataPath());
+    REQUIRE(maps.ok());
+    const auto rules = mm6r::rules::loadMovement(std::filesystem::path(MM6R_RULES_DIR) / "mm6.json");
+    REQUIRE(rules.ok());
+    constexpr float kStep = 1.0f / 60.0f;
+    constexpr int kSteps = 240;
+    for (const auto& gap : gaps) {
+        CAPTURE(gap.map);
+        mm6r::game::World world(maps.value(), {});
+        const float yaw = std::atan2(gap.towards.y - gap.from.y, gap.towards.x - gap.from.x);
+        REQUIRE(world.enter(gap.map, {.position = gap.from, .yaw = yaw}).ok());
+        const auto held = [&] {
+            const Vec3 at = world.party().position;
+            return world.mapFile() != gap.map ||
+                   world.collider().floorUnder(at, at.z + rules.value().stepHeight).has_value();
+        };
+        REQUIRE(held());
+        bool always = true;
+        for (int i = 0; i < kSteps && always; ++i) {
+            const MotionInput input{.forward = 1.0f, .jump = gap.jump, .run = true};
+            REQUIRE(world.step(input, rules.value(), kStep).ok());
+            always = held();
+        }
+        CHECK(always);
+        // Nor is it held fast there: back it goes.
+        const Vec3 stopped = world.party().position;
+        for (int i = 0; i < kSteps / 4; ++i) {
+            REQUIRE(world.step({.forward = -1.0f}, rules.value(), kStep).ok());
+        }
+        CHECK(glm::length(world.party().position - stopped) > 1.0f);
+    }
 }
 
 TEST_CASE("stepParty walks up a step but not up a higher rise") {

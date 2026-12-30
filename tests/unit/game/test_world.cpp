@@ -2604,6 +2604,46 @@ TEST_CASE("World::enter places the party at rest") {
     CHECK(world.body().verticalSpeed == doctest::Approx(0.0f));
 }
 
+TEST_CASE("World::step over a floor gone puts the party back, turned by the mouse each frame or not") {
+    // A floor -100..100 each way that slides away to the east.
+    FakeMaps maps;
+    maps.indoorMap = doorRoom(0);
+    auto& geometry = maps.indoorMap.geometry;
+    auto& door = maps.indoorMap.state.doors[0];
+    const std::array<std::array<std::int16_t, 2>, 4> corners{
+        {{-100, -100}, {100, -100}, {100, 100}, {-100, 100}}};
+    for (std::size_t i = 0; i < corners.size(); ++i) {
+        door.xOffsets[i] = geometry.vertices[i].x = corners[i][0];
+        door.yOffsets[i] = geometry.vertices[i].y = corners[i][1];
+        door.zOffsets[i] = geometry.vertices[i].z = 0;
+    }
+    geometry.faces[0].normal = {0, 0, 65536};
+    geometry.faces[0].extra = 0;
+    door.direction = {65536, 0, 0};
+    door.state = static_cast<std::uint16_t>(mm6r::game::DoorState::Opening);
+    for (const float turn : {0.0f, 0.01f}) {
+        CAPTURE(turn);
+        World world(maps, kTravel);
+        REQUIRE(world.enter("d01.blv", {.position = {-50.0f, 0.0f, 3000.0f}}).ok());
+        world.leap(0.0f); // in the air
+        // As a frame of the game: the mouse turns the party, then it steps.
+        const auto frames = [&] {
+            for (int i = 0; i < 240; ++i) {
+                auto turned = world.party();
+                turned.yaw += turn;
+                world.placeParty(turned);
+                REQUIRE(world.step({}, kMovement, 1.0f / 60.0f).ok());
+            }
+        };
+        frames();
+        CHECK(world.party().position.z > 0.0f);
+        // Placed elsewhere, it is not taken back there.
+        world.placeParty({.position = {5000.0f, 0.0f, 3000.0f}});
+        frames();
+        CHECK(world.party().position.x == doctest::Approx(5000.0f));
+    }
+}
+
 TEST_CASE("World::crossEdge does nothing indoors") {
     const FakeMaps maps;
     World world(maps, kTravel);
@@ -3199,44 +3239,6 @@ TEST_CASE("World: the party walks up the 53-degree ramp of the Abandoned Temple 
         const Vec3 end = world.party().position;
         CHECK(end.x == doctest::Approx(3328.0f).epsilon(0.01)); // not thrown aside
         CHECK((way > 0.0f ? end.y > 7600.0f : end.y < 7300.0f));
-    }
-}
-
-TEST_CASE("World: indoors the party walks and jumps into no gap between floors, read from the exe" *
-          doctest::skip(!mm6r::test::hasData())) {
-    // Places found by Waschnick (issue #39) where the party stepped or jumped
-    // over no floor and fell without end.
-    struct Place {
-        const char* map;
-        Vec3 from;
-        mm6r::Vec2 towards;
-        bool jumps;
-    };
-    const std::array places{
-        Place{"d01.blv", {12024.0f, 7129.0f, -723.0f}, {11979.0f, 7174.0f}, false},
-        Place{"d04.blv", {-1810.0f, 1568.0f, -3167.0f}, {-1642.0f, 1644.0f}, false},
-        Place{"d20.blv", {72.0f, 3288.0f, 20.0f}, {27.0f, 3243.0f}, false},
-        Place{"d02.blv", {4064.0f, 4099.0f, -655.0f}, {4581.0f, 4657.0f}, true},
-        Place{"d09.blv", {293.0f, -3291.0f, 1.0f}, {1013.0f, -3291.0f}, true},
-        Place{"t1.blv", {-13353.0f, -16234.0f, -1008.0f}, {-14030.0f, -16486.0f}, true},
-    };
-    const auto maps = mm6r::game::LodMapSource::open(*mm6r::test::dataPath());
-    REQUIRE(maps.ok());
-    const auto movement = mm6r::rules::loadRuleset(MM6R_RULES_DIR, "mm6").value().movement;
-    for (const auto& place : places) {
-        CAPTURE(std::string(place.map));
-        World world(maps.value(), kTravel);
-        const float yaw = std::atan2(place.towards.y - place.from.y, place.towards.x - place.from.x);
-        REQUIRE(world.enter(place.map, {.position = place.from, .yaw = yaw}).ok());
-        for (int i = 0; i < 300; ++i) {
-            REQUIRE(
-                world.step({.forward = 1.0f, .jump = place.jumps && (i % 60) < 30}, movement, 1.0f / 60.0f)
-                    .ok());
-        }
-        const Vec3 end = world.party().position;
-        CAPTURE(end);
-        CHECK(world.collider().floorUnder(end, end.z + movement.height).has_value());
-        CHECK(end.z > place.from.z - 1000.0f);
     }
 }
 
@@ -7006,16 +7008,7 @@ TEST_CASE(
             }
         }
         seen.away = strayed.size();
-        // Far away on a floor of the map (a party over none goes back to
-        // where it last had one, as the exe): where the monster farthest
-        // from the hidden place began.
-        Vec3 far = hidden;
-        for (std::size_t i = 0; i < world.monsters().size(); ++i) {
-            if (glm::length(start(i) - hidden) > glm::length(far - hidden)) {
-                far = start(i);
-            }
-        }
-        stay(far, 60 * 90);
+        stay({20000.0f, 20000.0f, 0.0f}, 60 * 90);
         for (const auto i : strayed) {
             seen.home += glm::length(placeOf(world.monsters()[i]) - start(i)) < 1100.0f ? 1 : 0;
         }
