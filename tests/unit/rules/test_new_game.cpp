@@ -2,8 +2,11 @@
 
 #include <doctest/doctest.h>
 
+#include <cstdint>
 #include <filesystem>
+#include <format>
 #include <ostream>
+#include <vector>
 
 using mm6r::rules::loadNewGame;
 using mm6r::rules::parseNewGame;
@@ -16,6 +19,21 @@ TEST_CASE("parseNewGame reads the party's gold and food, none if not given") {
     CHECK(start.value().food == 3);
     CHECK(parseNewGame(R"({"newGame": {"map": "outa1.odm", "hour": 7}})", "t.json").value().gold == 0);
     CHECK_FALSE(parseNewGame(R"({"newGame": {"map": "outa1.odm", "hour": 7, "food": -1}})", "t.json").ok());
+}
+
+TEST_CASE("parseNewGame reads the quest bits set from the start, none if not given") {
+    const auto start =
+        parseNewGame(R"({"newGame": {"map": "outa1.odm", "hour": 7, "questBits": [3, 40]}})", "t.json");
+    REQUIRE(start.ok());
+    CHECK(start.value().questBits == std::vector<std::int32_t>{3, 40});
+    CHECK(parseNewGame(R"({"newGame": {"map": "a.odm", "hour": 7}})", "t.json").value().questBits.empty());
+    for (const auto* wrong : {"3", "[0]", "[-3]", "[\"3\"]"}) {
+        CAPTURE(wrong);
+        const auto bad = parseNewGame(
+            std::format(R"({{"newGame": {{"map": "a.odm", "hour": 7, "questBits": {}}}}})", wrong), "g.json");
+        REQUIRE_FALSE(bad.ok());
+        CHECK(bad.error().context == "g.json: newGame.questBits");
+    }
 }
 
 TEST_CASE("parseNewGame reads where and when a new game starts") {

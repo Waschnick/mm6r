@@ -2,9 +2,11 @@
 
 #include "mm6r/core/result.h"
 
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace mm6r::rules {
 
@@ -16,6 +18,7 @@ struct NewGame {
     float hour = 0.0f; // time of day, 0 to 24
     int gold = 0;      // the party's (read from the exe; none if not given)
     int food = 0;
+    std::vector<std::int32_t> questBits; // set from the start (read from the exe; none if not given)
 };
 
 // Reads `newGame` from the text of a rules file: `map` a *.odm or *.blv

@@ -1398,6 +1398,34 @@ TEST_CASE("game: one out of action gives the choice up, and may be chosen in a h
     CHECK(world.selected() == 2); // the next going round
 }
 
+TEST_CASE("game: a new game's letter, lost at once, is given back by the Seer" *
+          doctest::skip(!mm6r::test::hasData())) {
+    const auto dir = *mm6r::test::dataPath();
+    const auto rules = mm6r::rules::loadRuleset(std::filesystem::path(MM6R_RULES_DIR), "mm6");
+    REQUIRE(rules.ok());
+    auto catalog = mm6r::assets::AssetCatalog::open(dir);
+    REQUIRE(catalog.ok());
+    catalog.value().setOwnImages(std::filesystem::path(MM6R_UI_DIR) / "images");
+    const auto maps = mm6r::game::LodMapSource::open(dir);
+    REQUIRE(maps.ok());
+    const auto renderer = mm6r::render::Renderer::createWithoutWindow({640, 480});
+    REQUIRE(renderer.ok());
+    const auto& r = rules.value();
+    auto game = InGame::start(catalog.value(), maps.value(), r, r.newGame, InGame::Opening::Create);
+    REQUIRE(game.ok());
+    InGameCheck::play(*game.value());
+    InGameCheck check{.rules = r, .game = std::move(game).value(), .met = {}};
+    auto& world = check.world();
+    CHECK(world.questBits() == std::set<std::int32_t>{81, 181});
+    for (auto& c : world.roster().characters) {
+        c.items.assign(mm6r::rules::kItemSlots, {});
+        c.inventory = {};
+    }
+    REQUIRE_FALSE(world.carries(505));
+    CHECK(world.askLost() == 505);
+    CHECK(world.carries(505));
+}
+
 TEST_CASE("game: training takes a week once a visit, and everyone may train together" *
           doctest::skip(!mm6r::test::hasData())) {
     const auto dir = *mm6r::test::dataPath();

@@ -3,9 +3,11 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cstdint>
 #include <format>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "rules_file.h"
 
@@ -60,6 +62,16 @@ Result<NewGame> parseNewGame(std::string_view json, std::string_view source) {
                              std::format("{}: newGame.{}", source, key));
         }
         *value = given->get<int>();
+    }
+    if (const auto bits = start->find("questBits"); bits != start->end()) {
+        const auto valid = [](const nlohmann::json& bit) {
+            return bit.is_number_unsigned() && bit.get<std::int32_t>() > 0;
+        };
+        if (!bits->is_array() || !std::ranges::all_of(*bits, valid)) {
+            return makeError("the numbers of quest bits are required",
+                             std::format("{}: newGame.questBits", source));
+        }
+        result.questBits = bits->get<std::vector<std::int32_t>>();
     }
     return result;
 }
