@@ -296,7 +296,7 @@ public:
             enter(uint32At(step, 0));
             break;
         case data::EvtOp::OpenChest:
-            m_world->openChest(static_cast<std::size_t>(step.args[0]));
+            m_stops = !m_world->openChest(static_cast<std::size_t>(step.args[0]));
             break;
         case data::EvtOp::SetNpcTopic:
             if (const auto topic = data::npcTopicOf(step)) {
@@ -5078,9 +5078,12 @@ void World::rollChests() {
     }
 }
 
-void World::openChest(std::size_t chest) {
-    if (chest >= m_chests.size() || springTrap(chest)) {
-        return;
+bool World::openChest(std::size_t chest) {
+    if (chest >= m_chests.size()) {
+        return true;
+    }
+    if (springTrap(chest)) {
+        return false;
     }
     if (!m_openedChests.contains(chest)) {
         auto& records = m_chests[chest];
@@ -5140,6 +5143,7 @@ void World::openChest(std::size_t chest) {
     }
     m_openChest = chest;
     sound("chest");
+    return true;
 }
 
 bool World::putIntoChest(const rules::CharacterItem& item) {

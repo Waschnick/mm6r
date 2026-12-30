@@ -1613,8 +1613,8 @@ private:
     // bags, then the hand.
     void giveUp(std::int32_t number);
     // OpenChest: opens chest `chest`, the first time laying its items out
-    // in its grid.
-    void openChest(std::size_t chest);
+    // in its grid. False if its trap went off, which leaves it shut.
+    bool openChest(std::size_t chest);
 
     // A face the party stands on that runs its event when stepped on.
     struct SteppedOn {

@@ -7135,6 +7135,96 @@ TEST_CASE(
     }
 }
 
+TEST_CASE("World: a chest's trap going off ends the chest's event, which a disarmed one goes on with") {
+    using mm6r::data::EvtOp;
+    using mm6r::data::EvtVariable;
+    constexpr int kQuestBits = static_cast<int>(EvtVariable::QuestBits);
+    const auto chests = mm6r::rules::loadChestRules(std::filesystem::path(MM6R_RULES_DIR) / "mm6.json");
+    REQUIRE(chests.ok());
+    FakeMaps maps;
+    maps.indoorMap = doorRoom(mm6r::data::BlvFace::kClickable);
+    // Chest 1, trapped, till quest bit 52 is set, then chest 0 for good.
+    mm6r::data::DlvChest after;
+    mm6r::data::DlvChest trapped;
+    trapped.flags = 1;
+    trapped.type = 1;
+    maps.indoorMap.state.chests = {after, trapped};
+    std::vector<std::byte> bytes;
+    addRecord(bytes, 5, 0, EvtOp::Compare, {kQuestBits, 52, 0, 0, 0, 4});
+    addRecord(bytes, 5, 1, EvtOp::OpenChest, {1});
+    addRecord(bytes, 5, 2, EvtOp::Set, {kQuestBits, 52, 0, 0, 0});
+    addRecord(bytes, 5, 3, EvtOp::Exit, {0});
+    addRecord(bytes, 5, 4, EvtOp::OpenChest, {0});
+    maps.scripts.emplace_back(
+        "d01", mm6r::game::MapScript{.events = mm6r::data::EvtScript::parse(bytes, "d01.evt").value(),
+                                     .strings = {}});
+    World world(maps, kTravel);
+    REQUIRE(world.enter("d01.blv", {}).ok());
+    world.setChestRules(chests.value());
+    world.setTrapStats([](std::string_view) { return World::TrapStats{.lock = 10, .dice = 2}; });
+    int disarm = 0;
+    world.setDisarmValue([&disarm] { return disarm; });
+    const auto click = [&world] { return world.act({100.0f, 0.0f, 100.0f}, {-1.0f, 0.0f, 0.0f}, 384.0f); };
+    SUBCASE("gone off: the next click opens the same chest") {
+        REQUIRE(click());
+        CHECK(world.takeTrapBursts().size() == 1);
+        CHECK(world.openedChest() == nullptr);
+        CHECK_FALSE(world.hasQuestBit(52));
+        REQUIRE(click());
+    }
+    SUBCASE("disarmed") {
+        disarm = 1000;
+        REQUIRE(click());
+        CHECK(world.takeTrapBursts().empty());
+    }
+    REQUIRE(world.openedChest() != nullptr);
+    CHECK(world.openedChest()->kind == 1);
+    CHECK(world.hasQuestBit(52));
+}
+
+TEST_CASE("game: a chest of d16 whose trap went off still holds its quest item" *
+          doctest::skip(!mm6r::test::hasData())) {
+    const auto maps = mm6r::game::LodMapSource::open(*mm6r::test::dataPath());
+    REQUIRE(maps.ok());
+    const auto chests = mm6r::rules::loadChestRules(std::filesystem::path(MM6R_RULES_DIR) / "mm6.json");
+    REQUIRE(chests.ok());
+    World world(maps.value(), kTravel);
+    world.setChestRules(chests.value());
+    world.setTrapStats([](std::string_view) { return World::TrapStats{.lock = 10, .dice = 1}; });
+    world.setDisarmValue([] { return 0; });
+    REQUIRE(world.enter("d16.blv", {}).ok());
+    // From in front of a face of the chest's event 36, at its middle.
+    const auto click = [&world] {
+        const auto& map = world.indoor()->geometry;
+        return std::ranges::any_of(map.faceExtras, [&](const mm6r::data::BlvFaceExtra& extra) {
+            const auto& face = map.faces.at(static_cast<std::size_t>(extra.face));
+            if (extra.event != 36 || (face.attributes & mm6r::data::BlvFace::kClickable) == 0) {
+                return false;
+            }
+            Vec3 centre(0.0f);
+            for (const auto id : face.vertices) {
+                const auto& v = map.vertices.at(id);
+                centre += Vec3(static_cast<float>(v.x), static_cast<float>(v.y), static_cast<float>(v.z));
+            }
+            centre /= static_cast<float>(face.vertices.size());
+            const Vec3 normal = Vec3(static_cast<float>(face.normal[0]), static_cast<float>(face.normal[1]),
+                                     static_cast<float>(face.normal[2])) /
+                                65536.0f;
+            return world.pointed(centre + (normal * 50.0f), -normal, 384.0f).event == std::optional(36) &&
+                   world.act(centre + (normal * 50.0f), -normal, 384.0f);
+        });
+    };
+    REQUIRE(click());
+    CHECK(world.takeTrapBursts().size() == 1);
+    CHECK(world.openedChest() == nullptr);
+    CHECK_FALSE(world.hasQuestBit(52));
+    REQUIRE(click());
+    REQUIRE(world.openedChest() != nullptr);
+    CHECK(std::ranges::any_of(world.openedChest()->items,
+                              [](const auto& entry) { return entry.item.number == 508; }));
+    CHECK(world.hasQuestBit(52));
+}
+
 TEST_CASE("saves: the goods of the shops of the original's saves go into the world and back unchanged" *
           doctest::skip(!mm6r::test::hasSaves())) {
     int shelves = 0;
