@@ -250,7 +250,7 @@ TEST_CASE("shops: a wand on the shelf is charged") {
             .value());
     mm6r::data::RandomItemTable random;
     random.items = {{.number = 1, .chance = {10, 0, 0, 0, 0, 0}}};
-    const mm6r::rules::ItemTables tables{.items = &items, .random = &random};
+    const mm6r::rules::ItemTables tables{.items = &items, .random = &random, .wandChargeRoll = 6};
     const mm6r::rules::HouseGoods wands{.level = 1, .kinds = {{42, 42, 42, 42}}, .picks = {}};
     const auto stock =
         shopStock(rules, *magic, wands, tables, [](std::size_t count) { return std::size_t{2} % count; });

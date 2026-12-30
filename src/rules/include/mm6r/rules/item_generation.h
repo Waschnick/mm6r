@@ -26,6 +26,8 @@ struct ItemTables {
     const data::StandardBonusTable* standard = nullptr;
     const data::SpecialBonusTable* special = nullptr;
     const data::RandomItemTable* random = nullptr;
+    // A wand made gets its Mod2 and a roll of this more (ChestRules::wandMadeRoll); none at 0.
+    int wandChargeRoll = 0;
 };
 
 // The bonus group of an item for the bonus tables, by its equip stat;
@@ -39,7 +41,7 @@ struct ItemTables {
 
 // A random item of treasure level 1 ... 6 (08), as the tables describe it:
 // its kind by the chances of RNDITEMS.TXT at that level; a wand is charged by
-// its Mod2 of ITEMS.TXT and up to 5 more; a weapon may get a
+// its Mod2 of ITEMS.TXT and a roll of `wandChargeRoll` more; a weapon may get a
 // special bonus, anything else worn a standard or a special one, by the
 // chances by level; a standard bonus by its chance for the group, of a
 // strength in the range of the level; a special one by its chance among

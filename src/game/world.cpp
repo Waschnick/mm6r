@@ -617,18 +617,14 @@ public:
         if (kind != 0 && kinds == m_world->m_itemKinds.end()) {
             return;
         }
-        const auto& bonuses = m_world->m_maps->itemBonuses();
         rules::ItemFilter accept;
         if (kind != 0) {
             accept = [&kinds](const data::Item& item) { return kinds->second.accepts(item); };
         }
         const rules::Random roll = [this](std::size_t count) { return random(count); };
-        auto item = rules::generateItem(
-            {.items = &m_world->m_maps->items(),
-             .standard = &bonuses.standard,
-             .special = &bonuses.special,
-             .random = &bonuses.random},
-            level, roll, accept, {.rules = &m_world->m_artifacts, .found = m_world->m_party.artifactsFound});
+        auto item =
+            rules::generateItem(m_world->itemTables(), level, roll, accept,
+                                {.rules = &m_world->m_artifacts, .found = m_world->m_party.artifactsFound});
         if (number != 0) {
             item = item.value_or(rules::CharacterItem{});
             item->number = number;
@@ -2408,13 +2404,8 @@ World::Loot World::searchMonster(std::size_t index, const rules::CombatRules& co
         if (kinds != m_itemKinds.end()) {
             accept = [&kinds](const data::Item& item) { return kinds->second.accepts(item); };
         }
-        const auto& bonuses = m_maps->itemBonuses();
         const rules::Random random = [this](std::size_t count) { return roll(count); };
-        if (const auto item = rules::generateItem({.items = &m_maps->items(),
-                                                   .standard = &bonuses.standard,
-                                                   .special = &bonuses.special,
-                                                   .random = &bonuses.random},
-                                                  treasure.itemLevel, random, accept,
+        if (const auto item = rules::generateItem(itemTables(), treasure.itemLevel, random, accept,
                                                   {.rules = &m_artifacts, .found = m_party.artifactsFound})) {
             found(*item);
         }
@@ -3897,7 +3888,6 @@ void World::spawnItems() {
     const auto* map = indoor();
     const auto* land = outdoor();
     const auto& points = map != nullptr ? map->geometry.spawns : land->geometry.spawns;
-    const auto& bonuses = m_maps->itemBonuses();
     const rules::Random random = [this](std::size_t count) { return roll(count); };
     const int mapLevel = m_treasureLevels ? m_treasureLevels(m_file).value_or(0) : 0;
     const auto [firstKind, lastKind] = m_spawn->rules.itemKinds;
@@ -3928,11 +3918,7 @@ void World::spawnItems() {
             if (kind == m_itemKinds.end()) {
                 break;
             }
-            return rules::generateItem({.items = &m_maps->items(),
-                                        .standard = &bonuses.standard,
-                                        .special = &bonuses.special,
-                                        .random = &bonuses.random},
-                                       index, random,
+            return rules::generateItem(itemTables(), index, random,
                                        [&kind](const data::Item& one) { return kind->second.accepts(one); });
         }
         }
@@ -4840,11 +4826,7 @@ const std::vector<rules::CharacterItem>& World::goods(const rules::ShopRules& sh
     }
     const auto places = kind != nullptr ? kind->goods : shops.guilds.goods;
     if (!m_goods.contains(key)) {
-        const auto& bonuses = m_maps->itemBonuses();
-        const rules::ItemTables tables{.items = &m_maps->items(),
-                                       .standard = &bonuses.standard,
-                                       .special = &bonuses.special,
-                                       .random = &bonuses.random};
+        const auto tables = itemTables();
         const rules::Random random = [this](std::size_t count) { return core::below(m_random, count); };
         const auto make = [&](Stock of) {
             std::vector<rules::CharacterItem> made;
@@ -5072,15 +5054,20 @@ bool World::springTrap(std::size_t chest) {
     return true;
 }
 
+rules::ItemTables World::itemTables() const {
+    const auto& bonuses = m_maps->itemBonuses();
+    return {.items = &m_maps->items(),
+            .standard = &bonuses.standard,
+            .special = &bonuses.special,
+            .random = &bonuses.random,
+            .wandChargeRoll = m_chestRules ? m_chestRules->wandMadeRoll : 0};
+}
+
 void World::rollChests() {
     // Every chest's random slots made as the map loads, so that the map's
     // state and a save keep what they hold (read from the exe: 0x456300,
     // called after every load from 0x456740).
-    const auto& bonuses = m_maps->itemBonuses();
-    const rules::ItemTables tables{.items = &m_maps->items(),
-                                   .standard = &bonuses.standard,
-                                   .special = &bonuses.special,
-                                   .random = &bonuses.random};
+    const auto tables = itemTables();
     const rules::Random random = [this](std::size_t count) { return core::below(m_random, count); };
     // Its slots as the map keeps them, a random one (-level) made (read
     // from the exe): its level by the map's treasure level; past the

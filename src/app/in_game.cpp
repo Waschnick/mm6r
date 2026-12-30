@@ -3269,11 +3269,7 @@ bool InGame::handlePrompt(const platform::Event& event) {
 
 void InGame::makeParty(const rules::PartyCreation& party) {
     std::mt19937 random(std::random_device{}());
-    const auto& bonuses = m_maps->itemBonuses();
-    const rules::ItemTables tables{.items = &m_maps->items(),
-                                   .standard = &bonuses.standard,
-                                   .special = &bonuses.special,
-                                   .random = &bonuses.random};
+    const auto tables = m_world.itemTables();
     const auto made = party.make(
         m_world.clock().date().year, [&random](std::size_t count) { return core::below(random, count); },
         tables, [this](std::int32_t number) { return itemShape(rules::CharacterItem{.number = number}); });
