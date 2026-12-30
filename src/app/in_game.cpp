@@ -3209,10 +3209,10 @@ bool InGame::handleCreation(const platform::Event& event) {
         }
         // Escape: back to the title, the party as it was left (the exe's), or
         // out of the game without a title.
-        if (!m_titleLayout) {
+        if (!m_titleSetup) {
             return false;
         }
-        m_title = TitleScreens::open(*m_catalog, *m_titleLayout, /*intro=*/false, m_mixer);
+        m_title = TitleScreens::open(*m_catalog, *m_titleSetup, /*intro=*/false);
         return true;
     }
     if (event.type == Type::MouseDown && event.button == platform::MouseButton::Left) {
@@ -3531,7 +3531,7 @@ void InGame::pressMenu(MenuButton button) {
         // Back to the title (the user's rule); without one, out of the game.
         // With its sound (the exe's, 0x42dd42).
         playSound(rules::namedSound(m_soundRules, "menuQuit"));
-        (m_titleLayout ? m_toTitleAsked : m_quitAsked) = true;
+        (m_titleSetup ? m_toTitleAsked : m_quitAsked) = true;
         break;
     case MenuOutcome::NotYet:
         if (button == MenuButton::Load && m_loadWindow) {
@@ -8623,7 +8623,7 @@ void InGame::beginEnding(std::uint32_t house) {
 void InGame::finishEnding() {
     if (!m_endingScreens->won()) {
         // As the menu's Quit: the title, or without one out of the game.
-        (m_titleLayout ? m_toTitleAsked : m_quitAsked) = true;
+        (m_titleSetup ? m_toTitleAsked : m_quitAsked) = true;
         return;
     }
     m_endingScreens.reset();

@@ -19,21 +19,30 @@
 
 namespace mm6r::app {
 
+// What the screens before the game are opened with, the same however the
+// title is come to.
+struct TitleSetup {
+    TitleLayout layout;
+    audio::Mixer* mixer = nullptr;
+    // The segue's sound, played once as it opens and stopped as it is left
+    // (read from the exe).
+    audio::Wave storySound;
+    // With it the title plays its track, the segue the story's (found in the
+    // exe at 0x4a6bc9, 0x45370d, 0x452fd3).
+    MusicPlayer* music = nullptr;
+};
+
 // The screens before the game (06): the intro's videos, the title and the
 // segue, laid out by a TitleLayout in the exe's 640 x 480 scaled to the
 // height and centred, black at the sides. What the player chose is its
 // flow's outcome once the flow is done.
 class TitleScreens {
 public:
-    // The pictures, the font and the story of `layout`; with `intro` its
-    // videos first, their sound through `mixer` if any. A picture missing
-    // is left out, not an error. `storySound` is the segue's sound, played once as
-    // it opens and stopped as it is left (read from the exe). With `music`
-    // the title plays its track, the segue the story's (found in the exe at
-    // 0x4a6bc9, 0x45370d, 0x452fd3).
-    static std::unique_ptr<TitleScreens> open(const assets::AssetCatalog& catalog, TitleLayout layout,
-                                              bool intro, audio::Mixer* mixer = nullptr,
-                                              audio::Wave storySound = nullptr, MusicPlayer* music = nullptr);
+    // The pictures, the font and the story of the setup's layout; with
+    // `intro` its videos first, their sound through its mixer if any. A
+    // picture missing is left out, not an error.
+    static std::unique_ptr<TitleScreens> open(const assets::AssetCatalog& catalog, TitleSetup setup,
+                                              bool intro);
     ~TitleScreens();
     TitleScreens(const TitleScreens&) = delete;
     TitleScreens& operator=(const TitleScreens&) = delete;
@@ -47,11 +56,9 @@ public:
     [[nodiscard]] const TitleFlow& flow() const noexcept { return m_flow; }
     // The Load window over the title closed: the title again.
     void leaveLoad() noexcept { m_flow.escape(); }
-    [[nodiscard]] const TitleLayout& layout() const noexcept { return m_layout; }
 
 private:
-    TitleScreens(const assets::AssetCatalog& catalog, TitleLayout layout, bool intro, audio::Mixer* mixer,
-                 audio::Wave storySound, MusicPlayer* music);
+    TitleScreens(const assets::AssetCatalog& catalog, TitleSetup setup, bool intro);
 
     // The video of the stage now, opened anew when the stage or the intro's
     // video changes; none if it cannot be played.

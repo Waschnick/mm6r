@@ -553,13 +553,17 @@ int play(const Arguments& args) {
     // A new game without options shows the screens before it first (the
     // options are for checks: they start at once); --learn keeps them, its
     // spells taught to the party made there.
-    std::optional<TitleLayout> title;
+    std::optional<TitleSetup> title;
     if (args.party.empty() && !options) {
         const auto file = ownFiles().ui / "title.json";
         std::ifstream in(file, std::ios::binary);
         const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
         if (auto layout = parseTitleLayout(text, file.generic_string())) {
-            title = std::move(layout).value();
+            const auto storySound = sounds ? sounds->wave(layout.value().storySound) : audio::Wave{};
+            title = TitleSetup{.layout = std::move(layout).value(),
+                               .mixer = mixer.get(),
+                               .storySound = storySound,
+                               .music = &music};
         } else {
             log->warn("{}: {}", layout.error().context, layout.error().message);
         }
@@ -598,10 +602,8 @@ int play(const Arguments& args) {
     if (!game) {
         return fail(game.error());
     }
-    const auto storySound = title && sounds ? sounds->wave(title->storySound) : audio::Wave{};
     if (title) {
-        game.value()->openTitle(
-            TitleScreens::open(catalog.value(), *title, true, mixer.get(), storySound, &music));
+        game.value()->openTitle(*title, /*intro=*/true);
     }
 
     if (args.at) {
@@ -725,10 +727,9 @@ int play(const Arguments& args) {
                 return fail(game.error());
             }
             if (title && toTitle) {
-                game.value()->openTitle(TitleScreens::open(catalog.value(), *title, /*intro=*/false,
-                                                           mixer.get(), storySound, &music));
+                game.value()->openTitle(*title, /*intro=*/false);
             } else if (title) {
-                game.value()->setTitleLayout(*title);
+                game.value()->setTitle(*title);
             }
             if (!args.learn.empty() || args.learnAll) {
                 game.value()->teachForChecks(args.learnAll ? game.value()->allSpells() : args.learn);
@@ -752,7 +753,7 @@ int play(const Arguments& args) {
             }
             game = std::move(loaded);
             if (title) {
-                game.value()->setTitleLayout(*title);
+                game.value()->setTitle(*title);
             }
             game.value()->setInvulnerable(args.god);
             game.value()->setLogChecked(args.checkLog);
