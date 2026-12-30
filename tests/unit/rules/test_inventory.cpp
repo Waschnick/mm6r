@@ -81,6 +81,15 @@ TEST_CASE("the bag takes items where they fit and gives them back") {
     CHECK(c.inventory[0] == 1);
 }
 
+TEST_CASE("takeFromBag takes nothing from a covered cell that points out of the bag") {
+    mm6r::rules::Character c;
+    c.items.resize(1);
+    for (const int value : {-32768, -127, -200000}) {
+        c.inventory[5] = value;
+        CHECK_FALSE(takeFromBag(c, 5).has_value());
+    }
+}
+
 TEST_CASE("swapInBag lays the item held where the one clicked lay, else where it fits, read from the exe") {
     const ItemShape small{.columns = 1, .rows = 1};
     const ItemShape tall{.columns = 1, .rows = 3};

@@ -188,6 +188,10 @@ std::optional<CharacterItem> takeFromBag(Character& character, std::size_t cell)
     }
     const auto value = character.inventory[cell];
     const auto start = value > 0 ? cell : static_cast<std::size_t>(-value - 1);
+    // A save may hold any number there.
+    if (start >= character.inventory.size()) {
+        return std::nullopt;
+    }
     const auto index = character.inventory[start];
     if (index <= 0 || static_cast<std::size_t>(index) > character.items.size()) {
         return std::nullopt;
