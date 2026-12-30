@@ -4,6 +4,7 @@
 #include "mm6r/assets/font_atlas.h"
 #include "mm6r/core/types.h"
 #include "mm6r/data/object_lists.h"
+#include "mm6r/platform/window.h"
 #include "mm6r/render/canvas.h"
 #include "mm6r/render/texture.h"
 #include "mm6r/ui/character_card.h"
@@ -67,6 +68,15 @@ struct SpellCard {
     std::string standing{};
     u32 standingInk = 0xFFFFFFFF;
 };
+
+// A message scroll read, and the mouse button that put it on the character.
+struct ScrollRead {
+    std::string name;
+    std::string text;
+    platform::MouseButton button = platform::MouseButton::Left;
+};
+// Whether `event` closes it: its button let go, or Escape (the exe's).
+[[nodiscard]] bool closes(const platform::Event& event, const ScrollRead& scroll) noexcept;
 
 // Where the card of a spell `height` high stands (the exe's pixels; read from
 // the exe, FUN_0040c580 and FUN_0040fae0): its left at 90, its top 30 below

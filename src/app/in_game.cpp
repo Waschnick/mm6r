@@ -1715,7 +1715,7 @@ ui::CharacterTexts InGame::characterTexts() const {
             .awardCounts = std::move(counts)};
 }
 
-bool InGame::useHeld(std::size_t character) {
+bool InGame::useHeld(std::size_t character, platform::MouseButton button) {
     auto& held = m_world.held();
     auto& characters = m_world.roster().characters;
     const auto* kind = held ? m_maps->items().find(held->number) : nullptr;
@@ -1728,7 +1728,7 @@ bool InGame::useHeld(std::size_t character) {
     if (const auto text = m_maps->scrolls().at(kind->number);
         !text.empty() && (kind->equipStat == "Mscroll" || kind->equipStat == "mscroll")) {
         if (!m_scroll) {
-            m_scroll = std::pair(kind->name, std::string(text));
+            m_scroll = ScrollRead{.name = kind->name, .text = std::string(text), .button = button};
         }
         react(character, rules::reactionNamed(m_portraits, "readScroll"));
         return true;
@@ -10046,8 +10046,7 @@ bool InGame::handleEvent(const platform::Event& event) {
     }
     // A scroll read shows while the button that put it on the character is
     // held: letting it go closes it, as Escape does (the exe's).
-    if (m_scroll && ((event.type == Type::KeyDown && event.key == platform::Key::Escape) ||
-                     (event.type == Type::MouseUp && event.button == platform::MouseButton::Left))) {
+    if (m_scroll && closes(event, *m_scroll)) {
         m_scroll.reset();
         m_controls.release(event);
         return true;
@@ -10057,7 +10056,7 @@ bool InGame::handleEvent(const platform::Event& event) {
     if (held && event.type == platform::Event::Type::MouseDown &&
         event.button == platform::MouseButton::Right) {
         if (const auto portrait = portraitAt()) {
-            (void)useHeld(*portrait);
+            (void)useHeld(*portrait, event.button);
             return true;
         }
         // On a potion of the bag, mixes the one in the hand with it.
@@ -11682,7 +11681,7 @@ void InGame::draw(IVec2 viewport, IVec2 origin) {
         drawHeld(viewport);
     }
     if (m_scroll && m_infoPopup) {
-        m_infoPopup->drawScroll(*m_canvas, viewport, m_scroll->first, m_scroll->second);
+        m_infoPopup->drawScroll(*m_canvas, viewport, m_scroll->name, m_scroll->text);
     }
     if (const auto* prompt = m_world.prompt();
         prompt != nullptr && m_infoPopup && m_world.house() == nullptr && !prompt->text.empty()) {

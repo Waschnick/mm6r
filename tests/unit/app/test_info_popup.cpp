@@ -1,10 +1,36 @@
 #include "mm6r/app/info_popup.h"
+#include "mm6r/platform/window.h"
 
 #include <doctest/doctest.h>
 
 using mm6r::Vec2;
 using mm6r::app::healthBar;
 using mm6r::app::spellCardPlace;
+
+TEST_CASE("a message scroll read is closed by letting go the button that opened it, or by Escape") {
+    using mm6r::app::closes;
+    using mm6r::platform::Event;
+    using mm6r::platform::Key;
+    using mm6r::platform::MouseButton;
+    using Type = Event::Type;
+    for (const auto opened : {MouseButton::Left, MouseButton::Right}) {
+        const mm6r::app::ScrollRead scroll{.name = "Letter", .text = "Come at once.", .button = opened};
+        for (const auto button : {MouseButton::Left, MouseButton::Right, MouseButton::Middle}) {
+            Event event;
+            event.button = button;
+            event.type = Type::MouseUp;
+            CHECK(closes(event, scroll) == (button == opened));
+            event.type = Type::MouseDown;
+            CHECK_FALSE(closes(event, scroll));
+        }
+        Event key;
+        key.type = Type::KeyDown;
+        key.key = Key::Escape;
+        CHECK(closes(key, scroll));
+        key.key = Key::Space;
+        CHECK_FALSE(closes(key, scroll));
+    }
+}
 
 TEST_CASE(
     "the card of a spell stands under the pointer in the upper screen, else at the top, on the screen") {
