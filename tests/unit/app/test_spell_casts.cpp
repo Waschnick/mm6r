@@ -7,6 +7,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -111,6 +112,12 @@ struct InGameCheck {
         return rules::collectEffects(rules.characters, game->m_maps->items(), c, world().clock().date().year,
                                      game->partyBonuses())
             .fullHitPoints;
+    }
+
+    int fullSpellPoints(const rules::Character& c) {
+        return rules::collectEffects(rules.characters, game->m_maps->items(), c, world().clock().date().year,
+                                     game->partyBonuses())
+            .fullSpellPoints;
     }
 
     // The party before a monster standing, one not met yet, that it sees and
@@ -1517,6 +1524,52 @@ TEST_CASE("game: a fight a visit in the Arena, its gold and award once all are d
         CHECK(check.arenaLevels() == 0);
         CHECK(world.roster().gold == gold + (fight.goldPerLevel * kPartyLevel));
         world.leaveHouse();
+    }
+}
+
+TEST_CASE("game: Divine Intervention fills a sick character to the points it has when well" *
+          doctest::skip(!mm6r::test::hasData())) {
+    const auto dir = *mm6r::test::dataPath();
+    const auto rules = mm6r::rules::loadRuleset(std::filesystem::path(MM6R_RULES_DIR), "mm6");
+    REQUIRE(rules.ok());
+    auto catalog = mm6r::assets::AssetCatalog::open(dir);
+    REQUIRE(catalog.ok());
+    catalog.value().setOwnImages(std::filesystem::path(MM6R_UI_DIR) / "images");
+    const auto maps = mm6r::game::LodMapSource::open(dir);
+    REQUIRE(maps.ok());
+    const auto renderer = mm6r::render::Renderer::createWithoutWindow({640, 480});
+    REQUIRE(renderer.ok());
+    const auto& r = rules.value();
+    auto game = InGame::start(catalog.value(), maps.value(), r, r.newGame, InGame::Opening::Create);
+    REQUIRE(game.ok());
+    InGameCheck::play(*game.value());
+    InGameCheck check{.rules = r, .game = std::move(game).value(), .met = {}};
+    constexpr int kSpell = 88;
+    check.ready(kSpell, mm6r::rules::Mastery::Basic);
+    const auto disease =
+        std::ranges::find(r.characters.conditions, "disease3", &mm6r::rules::ConditionDef::key);
+    REQUIRE(disease != r.characters.conditions.end());
+    std::array<int, 4> hit{};
+    std::array<int, 4> spell{};
+    int fewerSpellPoints = 0;
+    for (std::size_t i = 1; i < 4; ++i) {
+        auto& c = check.who(i);
+        c.classLine = i;
+        c.hitPoints = 1;
+        c.spellPoints = 0;
+        hit.at(i) = check.fullHitPoints(c);
+        spell.at(i) = check.fullSpellPoints(c);
+        c.conditions.at(static_cast<std::size_t>(disease - r.characters.conditions.begin())) = 1;
+        REQUIRE(check.fullHitPoints(c) < hit.at(i));
+        fewerSpellPoints += check.fullSpellPoints(c) < spell.at(i) ? 1 : 0;
+    }
+    REQUIRE(fewerSpellPoints > 0);
+    REQUIRE(check.cast(kSpell, {}, {}));
+    for (std::size_t i = 1; i < 4; ++i) {
+        CAPTURE(i);
+        CHECK(check.who(i).conditions == std::array<std::int64_t, mm6r::rules::kConditions>{});
+        CHECK(check.who(i).hitPoints == hit.at(i));
+        CHECK(check.who(i).spellPoints == spell.at(i));
     }
 }
 

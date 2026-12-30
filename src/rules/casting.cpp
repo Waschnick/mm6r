@@ -1516,16 +1516,16 @@ int foodMade(const CastingRules& rules, int spell, SpellPower power) noexcept {
 }
 
 void intervene(const CastingRules& rules, int spell, std::size_t caster, std::span<Character> party,
-               std::span<const int> fullHitPoints, std::span<const int> fullSpellPoints) {
+               const std::function<std::pair<int, int>(const Character&)>& fullPoints) {
     const auto found = rules.interventions.find(spell);
     if (found == rules.interventions.end()) {
         return;
     }
-    for (std::size_t i = 0; i < party.size(); ++i) {
-        auto& one = party[i];
+    for (auto& one : party) {
         one.conditions = {};
-        one.hitPoints = std::max(one.hitPoints, i < fullHitPoints.size() ? fullHitPoints[i] : 0);
-        one.spellPoints = std::max(one.spellPoints, i < fullSpellPoints.size() ? fullSpellPoints[i] : 0);
+        const auto [hitPoints, spellPoints] = fullPoints(one);
+        one.hitPoints = std::max(one.hitPoints, hitPoints);
+        one.spellPoints = std::max(one.spellPoints, spellPoints);
     }
     if (caster < party.size()) {
         auto& one = party[caster];
