@@ -1375,6 +1375,32 @@ std::vector<data::DlvMonster>* World::monstersHere() {
     return nullptr;
 }
 
+namespace {
+
+// A damaged save's monster larger than every kind of `list` as large as its
+// own kind; the original's maps hold some a little unlike theirs, which stay.
+void mendBodies(std::span<data::DlvMonster> monsters, const data::MonsterList& list) {
+    for (const auto side : {&data::MonsterDesc::radius, &data::MonsterDesc::height}) {
+        std::uint16_t largest = 0;
+        for (const auto& desc : list.entries()) {
+            largest = std::max(largest, desc.*side);
+        }
+        if (largest == 0) {
+            continue; // a list without bodies
+        }
+        const auto body =
+            side == &data::MonsterDesc::radius ? &data::DlvMonster::radius : &data::DlvMonster::height;
+        for (auto& monster : monsters) {
+            if (monster.*body > largest) {
+                const auto* desc = list.byId(monster.kind);
+                monster.*body = desc != nullptr ? desc->*side : largest;
+            }
+        }
+    }
+}
+
+} // namespace
+
 void World::placeMonsters(bool fresh) {
     m_acts.clear();
     m_ways.clear();
@@ -1394,6 +1420,9 @@ void World::placeMonsters(bool fresh) {
     auto* here = monstersHere();
     if (here == nullptr) {
         return;
+    }
+    if (m_spawn && m_spawn->list != nullptr) {
+        mendBodies(*here, *m_spawn->list);
     }
     if (const auto* row = m_spawn && m_spawn->mapOf ? m_spawn->mapOf(m_file) : nullptr;
         fresh && row != nullptr) {

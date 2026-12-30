@@ -2,6 +2,7 @@
 #include "mm6r/data/ddm.h"
 #include "mm6r/data/dlv.h"
 #include "mm6r/data/item_table.h"
+#include "mm6r/data/lod_archive.h"
 #include "mm6r/data/party_save.h"
 #include "mm6r/data/people_save.h"
 #include "mm6r/game/aim.h"
@@ -53,6 +54,7 @@
 
 #include "support/data_path.h"
 #include "support/dlv_writer.h"
+#include "support/lod_builder.h"
 #include "support/object_tables.h"
 #include "support/terrain_tiles.h"
 
@@ -4327,6 +4329,129 @@ TEST_CASE("World: a monster goes round others in its way on either side") {
     }
     CHECK(placeOf(w.world.monsters()[0]).x < 500.0f);
     CHECK(w.world.monsters()[3].position == std::array<std::int16_t, 3>{700, 0, 0});
+}
+
+TEST_CASE("World: a monster of a damaged save larger than any kind is as large as its own") {
+    WanderingWorld w({1000, 0, 0}, 0);
+    w.list = mm6r::data::MonsterList::parse(
+                 mm6r::test::monsterList({{.name = "PeasA", .standing = "", .height = 150, .radius = 30},
+                                          {.name = "HydraA", .standing = "", .height = 400, .radius = 200}}))
+                 .value();
+    constexpr std::uint16_t kDamaged = 65535;
+    const auto one = [](std::uint8_t kind, std::array<std::int16_t, 3> at, std::uint16_t radius,
+                        std::uint16_t height) {
+        mm6r::data::DlvMonster monster;
+        monster.kind = kind;
+        monster.hitPoints = 10;
+        monster.radius = radius;
+        monster.height = height;
+        monster.position = at;
+        monster.startPosition = at;
+        return monster;
+    };
+    const std::vector<mm6r::data::DlvMonster> stored = {
+        one(1, {2000, 0, 0}, kDamaged, kDamaged),
+        one(2, {-2000, 0, 0}, kDamaged, 380),
+        one(1, {0, 2000, 0}, 30, kDamaged),
+        one(200, {0, -2000, 0}, kDamaged, kDamaged), // of no kind there is
+        one(1, {3000, 0, 0}, 46, 140),               // unlike its kind, as some of the original's maps
+    };
+    using Body = std::pair<std::uint16_t, std::uint16_t>;
+    const std::vector<Body> wanted = {{30, 150}, {200, 380}, {30, 150}, {200, 400}, {46, 140}};
+    const auto bodies = [](std::span<const mm6r::data::DlvMonster> monsters) {
+        std::vector<Body> out;
+        for (const auto& monster : monsters) {
+            out.emplace_back(monster.radius, monster.height);
+        }
+        return out;
+    };
+    w.maps.savedLand.header.at(4) = std::byte{1};
+    w.maps.savedLand.monsters = stored;
+    w.maps.indoorMap.state.header.at(4) = std::byte{1};
+    w.maps.indoorMap.state.monsters = stored;
+
+    REQUIRE(w.world.enter("d01.blv", {}).ok());
+    CHECK(bodies(w.world.monsters()) == wanted);
+    REQUIRE(w.world.enter("outd3.odm", {}).ok());
+    CHECK(bodies(w.world.monsters()) == wanted);
+    // The party, 2000 off, is not thrown out of them: it walks.
+    for (int i = 0; i < 64; ++i) {
+        REQUIRE(w.world.step({.forward = 1.0f}, kMovement, 1.0f / 128.0f).ok());
+    }
+    const float gone = glm::length(mm6r::Vec2(w.world.party().position));
+    CHECK(gone > 100.0f);
+    CHECK(gone < 400.0f);
+    // Written again: what was sound as it was.
+    const auto files = w.world.exportMaps();
+    const auto land = std::ranges::find(files, "outd3.ddm", &World::MapFile::name);
+    REQUIRE(land != files.end());
+    const auto written = mm6r::data::parseDdm(land->bytes, "outd3.ddm");
+    REQUIRE(written.ok());
+    CHECK(bodies(written.value().monsters) == wanted);
+}
+
+TEST_CASE("game: a monster as wide as a map in a save of d01 is as wide as its kind, the maps' own stay" *
+          doctest::skip(!mm6r::test::hasData())) {
+    auto maps = mm6r::game::LodMapSource::open(*mm6r::test::dataPath());
+    REQUIRE(maps.ok());
+    const auto catalog = mm6r::assets::AssetCatalog::open(*mm6r::test::dataPath());
+    REQUIRE(catalog.ok());
+    const auto spawnIn = [&](World& world) {
+        world.setMonsterSpawn(
+            {.rules = mm6Ruleset().spawn,
+             .mapOf = [&](std::string_view file) { return catalog.value().mapStats().find(file); },
+             .kinds = &catalog.value().monsterKinds(),
+             .list = &catalog.value().monsters(),
+             .sectorOf = {}});
+    };
+    // Some of these are wider or lower than their kind.
+    int unlike = 0;
+    for (const std::string name : {"d04", "d08", "pyramid", "zdwj02"}) {
+        CAPTURE(name);
+        const auto stored = maps.value().indoorAnew(name);
+        REQUIRE(stored.ok());
+        World world(maps.value(), kTravel);
+        spawnIn(world);
+        REQUIRE(world.enter(name + ".blv", {}).ok());
+        const auto& own = stored.value().state.monsters;
+        REQUIRE(world.monsters().size() >= own.size());
+        for (std::size_t i = 0; i < own.size(); ++i) {
+            CHECK(world.monsters()[i].radius == own[i].radius);
+            CHECK(world.monsters()[i].height == own[i].height);
+            const auto* kind = catalog.value().monsters().byId(own[i].kind);
+            REQUIRE(kind != nullptr);
+            unlike += kind->radius != own[i].radius || kind->height != own[i].height ? 1 : 0;
+        }
+    }
+    CHECK(unlike > 0);
+
+    World before(maps.value(), kTravel);
+    spawnIn(before);
+    REQUIRE(before.enterAtStart("d01.blv").ok());
+    auto state = before.exportMaps().at(0).bytes;
+    constexpr std::size_t kFirst = 883 + 4; // of the monsters in a *.dlv
+    constexpr std::size_t kMonster = 548;
+    constexpr std::size_t kBody = 0x78;
+    REQUIRE(before.monsters().size() > 1);
+    std::ranges::fill(std::span(state).subspan(kFirst + kMonster + kBody, 4), std::byte{0xFF});
+    const auto packed = mm6r::test::deflate(state);
+    auto entry = mm6r::test::LodBuilder::mapEntry(static_cast<std::uint32_t>(packed.size()),
+                                                  static_cast<std::uint32_t>(state.size()));
+    std::ranges::copy(packed, entry.begin() + 8);
+    auto save = mm6r::data::LodArchive::fromBytes(
+        mm6r::test::LodBuilder("MMVI", "a save").directory("maps").entry("d01.dlv", entry).build(),
+        "save.mm6");
+    REQUIRE(save.ok());
+    maps.value().setSaved(std::make_shared<const mm6r::data::LodArchive>(std::move(save).value()));
+    World world(maps.value(), kTravel);
+    spawnIn(world);
+    REQUIRE(world.enterAtStart("d01.blv").ok());
+    REQUIRE(world.monsters().size() == before.monsters().size());
+    for (std::size_t i = 0; i < world.monsters().size(); ++i) {
+        CAPTURE(i);
+        CHECK(world.monsters()[i].radius == before.monsters()[i].radius);
+        CHECK(world.monsters()[i].height == before.monsters()[i].height);
+    }
 }
 
 TEST_CASE("World lets a monster near the party wander about its place") {
