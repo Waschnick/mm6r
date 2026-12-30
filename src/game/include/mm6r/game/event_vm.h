@@ -39,8 +39,8 @@ public:
     // player (a passage asked, the exe's way: it goes on from the next
     // record when the party goes through).
     virtual bool waits() { return false; }
-    // Whether the change just made stops the event there (the exe's:
-    // Subtract of more gold than the party has takes none and ends it).
+    // Whether the record just run stops the event there (the exe's: Subtract
+    // of more gold than the party has, OpenChest whose trap goes off).
     virtual bool stops() { return false; }
     // Whether the record is passed over.
     virtual bool skips(const data::EvtStep& /*step*/) { return false; }

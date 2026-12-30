@@ -191,6 +191,23 @@ TEST_CASE("EventVM chooses the character and picks a random step") {
     CHECK(host.log == std::vector<std::string>{"player 4", "random 3", "set 1 3"});
 }
 
+TEST_CASE("EventVM ends the event where a record the host performs stops it") {
+    class StoppingHost final : public RecordingHost {
+    public:
+        bool stops() override { return !performed.empty() && performed.back() == op(EvtOp::OpenChest); }
+    };
+    const auto script = ScriptBuilder{}
+                            .add(1, 0, EvtOp::StatusText, {4, 0, 0, 0})
+                            .add(1, 1, EvtOp::OpenChest, {2})
+                            .add(1, 2, EvtOp::Set, {16, 52, 0, 0, 0})
+                            .build();
+    StoppingHost host;
+    EventVM vm(script, host);
+    CHECK(vm.start(1) == EventVM::State::Finished);
+    CHECK(host.performed == std::vector<std::uint8_t>{op(EvtOp::StatusText), op(EvtOp::OpenChest)});
+    CHECK(host.log.empty());
+}
+
 TEST_CASE("EventVM waits for the answer to a question") {
     const auto script = ScriptBuilder{}
                             .add(1, 0, EvtOp::Question, {14, 0, 0, 0, 15, 0, 0, 0, 16, 0, 0, 0, 3})

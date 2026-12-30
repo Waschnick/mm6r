@@ -185,6 +185,9 @@ EventVM::State EventVM::run() {
             if (m_host->waits()) {
                 return State::Waiting;
             }
+            if (m_host->stops()) {
+                return State::Finished;
+            }
             break;
         }
     }
