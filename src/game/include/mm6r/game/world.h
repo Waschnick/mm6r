@@ -168,6 +168,11 @@ public:
     // failure the world and its clock are left as they were.
     core::Result<void> travel(std::string_view file, int days,
                               std::optional<Placement> arrival = std::nullopt);
+    // The dead party comes back at `arrival` on map `file`, `days` later: the
+    // turn-based mode ends, in either phase (read from the exe, 0x453e1f to
+    // 0x453e32); on the map already, it is not loaded again, its monsters go
+    // home as on coming to a map (0x453efd to 0x454095).
+    core::Result<void> returnFromDeath(std::string_view file, int days, const Placement& arrival);
 
     // Waits `minutes` of game time where the party is: the clock moves on and
     // the timers it reached run, each once (like a journey); each day at
@@ -1989,6 +1994,9 @@ private:
                                 const rules::Movement& movement, bool anyWay);
     // The ticks of the monsters' time `seconds` make (a part of one kept).
     std::int32_t monsterTicksOf(float seconds);
+    // Turns the turn-based mode off in either phase: what each character
+    // still waits becomes its recovery.
+    void stopTurns();
     // The turn-based mode's step (beginTurns), and its parts.
     void stepTurns(const rules::Movement& movement, float seconds);
     // In the party's phase: the monsters stand or fidget facing it, a

@@ -4562,21 +4562,11 @@ core::Result<void> InGame::stepHarm() {
         .position = Vec3(static_cast<float>(m_harm.deathAt[0]), static_cast<float>(m_harm.deathAt[1]),
                          static_cast<float>(m_harm.deathAt[2])),
         .yaw = static_cast<float>(m_harm.deathYaw) * 2.0f * std::numbers::pi_v<float> / kAngleUnitsPerTurn};
-    if (m_world.mapFile() == m_harm.deathMap) {
-        // On the map already: put there, the days passed (the map is not
-        // loaded again), the monsters home as on coming to a map (read from
-        // the exe, 0x453efd to 0x454095).
-        m_world.clock().setTicks(now + (static_cast<std::uint64_t>(m_harm.deathDays) *
-                                        game::GameClock::kMinutesPerDay * game::GameClock::kTicksPerMinute));
-        m_world.placeParty(at);
-        m_world.homeMonsters();
-    } else {
-        m_dying = true;
-        auto moved = m_world.travel(m_harm.deathMap, m_harm.deathDays, at);
-        m_dying = false;
-        if (!moved) {
-            return moved.error();
-        }
+    m_dying = true;
+    auto returned = m_world.returnFromDeath(m_harm.deathMap, m_harm.deathDays, at);
+    m_dying = false;
+    if (!returned) {
+        return returned.error();
     }
     m_world.logAction(game::Action::PartyDied);
     m_previous = m_world.party();

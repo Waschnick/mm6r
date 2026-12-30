@@ -6826,6 +6826,38 @@ TEST_CASE("World's turn-based mode: the turns taken, a round is over, the clock 
     CHECK(w.world.partyTurns()->rounds() == 2);
 }
 
+TEST_CASE("World's turn-based mode ends as the party comes back from death, in either phase and on any map") {
+    const Placement at{.position = {512.0f, -512.0f, 0.0f}, .yaw = 1.0f};
+    for (const std::string map : {"oute3.odm", "outd3.odm"}) {
+        for (const bool monstersPhase : {false, true}) {
+            CAPTURE(map);
+            CAPTURE(monstersPhase);
+            WanderingWorld w({8000, 0, 0}, 0);
+            turnsOn(w);
+            while (monstersPhase && w.world.turnOf()) {
+                w.world.tookTurn(kTurn);
+            }
+            REQUIRE(w.world.step({}, kMovement, 1.0f / 128.0f).ok());
+            REQUIRE(w.world.monstersActing() == monstersPhase);
+            const auto clock = w.world.clock().ticks();
+            REQUIRE(w.world.returnFromDeath(map, 2, at).ok());
+            CHECK_FALSE(w.world.turnBased());
+            CHECK(w.world.mapFile() == map);
+            CHECK(w.world.party().position.x == at.position.x);
+            CHECK(w.world.party().position.y == at.position.y);
+            CHECK(w.world.clock().ticks() > clock);
+            // What each still waited after its turn is its recovery.
+            for (const auto& character : w.world.roster().characters) {
+                CHECK((character.recovery > 0 || !monstersPhase));
+            }
+            for (int i = 0; i < 128; ++i) {
+                REQUIRE(w.world.step({.forward = 1.0f}, kMovement, 1.0f / 128.0f).ok());
+            }
+            CHECK(glm::length(w.world.party().position - at.position) > 1.0f);
+        }
+    }
+}
+
 TEST_CASE("World's turn-based mode: the monsters' phase plays faster than real time, as the rules say") {
     WanderingWorld w({8000, 0, 0}, 0);
     turnsOn(w);

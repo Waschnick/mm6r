@@ -1142,6 +1142,53 @@ TEST_CASE("game: in turns the party's missiles at bats hold the monsters no long
     CHECK(waited < 2.0f);
 }
 
+TEST_CASE("game: the party's death ends the turn-based mode, in either phase and on any map" *
+          doctest::skip(!mm6r::test::hasData())) {
+    const auto dir = *mm6r::test::dataPath();
+    const auto rules = mm6r::rules::loadRuleset(std::filesystem::path(MM6R_RULES_DIR), "mm6");
+    REQUIRE(rules.ok());
+    auto catalog = mm6r::assets::AssetCatalog::open(dir);
+    REQUIRE(catalog.ok());
+    catalog.value().setOwnImages(std::filesystem::path(MM6R_UI_DIR) / "images");
+    const auto maps = mm6r::game::LodMapSource::open(dir);
+    REQUIRE(maps.ok());
+    const auto renderer = mm6r::render::Renderer::createWithoutWindow({640, 480});
+    REQUIRE(renderer.ok());
+    const auto& r = rules.value();
+    for (const auto& [map, monstersPhase] :
+         {std::pair<std::string, bool>{r.harm.deathMap, false}, {r.harm.deathMap, true}, {"d01.blv", true}}) {
+        CAPTURE(map);
+        CAPTURE(monstersPhase);
+        auto game = InGame::start(catalog.value(), maps.value(), r, r.newGame, InGame::Opening::Create);
+        REQUIRE(game.ok());
+        InGameCheck::play(*game.value());
+        InGameCheck check{.rules = r, .game = std::move(game).value(), .met = {}};
+        auto& world = check.world();
+        check.step();
+        if (world.mapFile() != map) {
+            REQUIRE(world.travel(map, 0, std::nullopt).ok());
+        }
+        check.arrives();
+        check.ready(1, mm6r::rules::Mastery::Basic);
+        REQUIRE(world.beginTurns());
+        while (monstersPhase && world.turnOf()) {
+            world.tookTurn(1000);
+        }
+        for (int i = 0; i < 100 && world.monstersActing() != monstersPhase; ++i) {
+            check.step();
+        }
+        REQUIRE(world.monstersActing() == monstersPhase);
+        const auto deaths = world.roster().deaths;
+        for (auto& character : world.roster().characters) {
+            character.hitPoints = -10000;
+        }
+        check.step();
+        REQUIRE(world.roster().deaths == deaths + 1);
+        CHECK(world.mapFile() == r.harm.deathMap);
+        CHECK_FALSE(world.turnBased());
+    }
+}
+
 TEST_CASE("game: the quick save writes into the save the game was loaded from or last saved into, not the "
           "last written" *
           doctest::skip(!mm6r::test::hasData())) {
