@@ -117,9 +117,8 @@ struct PartyBody {
     bool softLanding = false;
     // How high above the floor under it the party was as it last moved.
     float aboveFloor = 0.0f;
-    // Where it last ended a step with a floor under it (Surroundings::floored;
-    // read from the exe: kept at 0x463b6e, gone back to at 0x463b3a).
-    std::optional<Vec3> lastFloored{};
+    // Where the party last had a floor under it; none since it was placed.
+    std::optional<Vec3> lastOverFloor{};
 };
 
 // What one step of the world changed.
@@ -282,7 +281,13 @@ public:
 
     [[nodiscard]] const Placement& party() const noexcept { return m_body.placement; }
     [[nodiscard]] const PartyBody& body() const noexcept { return m_body; }
-    void placeParty(Placement placement) noexcept { m_body.placement = placement; }
+    void placeParty(Placement placement) noexcept {
+        // Only turned (each frame, by the mouse), it keeps where it last had a floor.
+        if (placement.position != m_body.placement.position) {
+            m_body.lastOverFloor.reset();
+        }
+        m_body.placement = placement;
+    }
     // Throws the party up at `speed` units a second, its landing hurting no
     // one (Jump; read from the exe).
     void leap(float speed) noexcept {
