@@ -5954,15 +5954,11 @@ bool InGame::castSpell(int spell, std::optional<std::size_t> target) {
             }
         }
     } else if (m_casting.interventions.contains(spell)) {
-        std::vector<int> fullHit;
-        std::vector<int> fullSpell;
-        for (const auto& character : characters) {
-            const auto full = rules::collectEffects(m_characterRules, m_maps->items(), character,
-                                                    m_world.clock().date().year, partyBonuses());
-            fullHit.push_back(full.fullHitPoints);
-            fullSpell.push_back(full.fullSpellPoints);
-        }
-        rules::intervene(m_casting, spell, selected, characters, fullHit, fullSpell);
+        rules::intervene(m_casting, spell, selected, characters, [this](const rules::Character& healed) {
+            const auto effects = rules::collectEffects(m_characterRules, m_maps->items(), healed,
+                                                       m_world.clock().date().year, partyBonuses());
+            return std::pair{effects.fullHitPoints, effects.fullSpellPoints};
+        });
     } else if (const auto quake = m_casting.quakes.find(spell); quake != m_casting.quakes.end()) {
         // The view shakes, then every monster of the map is struck (read
         // from the exe).

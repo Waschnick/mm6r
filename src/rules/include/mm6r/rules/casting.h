@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -703,9 +704,10 @@ struct Gilded {
 [[nodiscard]] int foodMade(const CastingRules& rules, int spell, SpellPower power) noexcept;
 
 // Divine Intervention, `spell` (CastingRules::interventions), by `caster`
-// on `party` of `fullHitPoints` and `fullSpellPoints`.
+// on `party`: each loses its conditions and gets its full hit and spell
+// points, `fullPoints` of it then (in this order in the exe).
 void intervene(const CastingRules& rules, int spell, std::size_t caster, std::span<Character> party,
-               std::span<const int> fullHitPoints, std::span<const int> fullSpellPoints);
+               const std::function<std::pair<int, int>(const Character&)>& fullPoints);
 
 // Whether `caster` may cast `spell` at `mastery` today (CastingRules::perDay).
 [[nodiscard]] bool castsLeftToday(const CastingRules& rules, const Character& caster, int spell,

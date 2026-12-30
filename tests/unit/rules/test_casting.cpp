@@ -5,6 +5,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -13,6 +14,7 @@
 #include <ostream>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 using mm6r::rules::CastingRules;
@@ -891,15 +893,40 @@ TEST_CASE("casting: Create Food and Divine Intervention (read from the exe)") {
     party[1].conditions.at(0) = 5;
     party[1].spellPoints = 2;
     party[0].ageBonus = 115;
-    const std::array full{30, 40};
-    const std::array spell{10, 20};
-    mm6r::rules::intervene(mm6.casting, 88, 0, party, full, spell);
-    CHECK(party[0].hitPoints == 30);
-    CHECK(party[1].hitPoints == 40);
+    party[1].hitPoints = 50; // more than its full, by a bonus since gone
+    mm6r::rules::intervene(mm6.casting, 88, 0, party, [](const Character&) { return std::pair{40, 20}; });
+    CHECK(party[0].hitPoints == 40);
+    CHECK(party[1].hitPoints == 50);
     CHECK(party[1].spellPoints == 20);
     CHECK(party[1].conditions.at(0) == 0);
     CHECK(party[0].ageBonus == 120); // ten years, no more than 120
     CHECK(party[1].ageBonus == 0);
+}
+
+TEST_CASE("casting: Divine Intervention fills to the points without the conditions it takes away") {
+    const Mm6 mm6;
+    const mm6r::data::ItemTable items;
+    constexpr int kYear = 1165;
+    const auto fullPoints = [&](const Character& one) {
+        const auto effects = mm6r::rules::collectEffects(mm6.characters, items, one, kYear);
+        return std::pair{effects.fullHitPoints, effects.fullSpellPoints};
+    };
+    std::array<Character, 2> party{};
+    auto& sick = party[1];
+    sick.level = 10;
+    sick.birthYear = kYear - 20;
+    sick.classLine = 1; // one with spell points
+    sick.statistics.fill(50);
+    const auto well = fullPoints(sick);
+    const auto disease =
+        std::ranges::find(mm6.characters.conditions, "disease3", &mm6r::rules::ConditionDef::key);
+    REQUIRE(disease != mm6.characters.conditions.end());
+    sick.conditions.at(static_cast<std::size_t>(disease - mm6.characters.conditions.begin())) = 1;
+    REQUIRE(fullPoints(sick).first < well.first);
+    REQUIRE(fullPoints(sick).second < well.second);
+    mm6r::rules::intervene(mm6.casting, 88, 0, party, fullPoints);
+    CHECK(sick.hitPoints == well.first);
+    CHECK(sick.spellPoints == well.second);
 }
 
 TEST_CASE("casting: Telekinesis clicks at any distance (read from the exe)") {
