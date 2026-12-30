@@ -806,7 +806,7 @@ int play(const Arguments& args) {
         if (const bool aimNow = game.value()->aiming(); aimNow != aiming) {
             window.value()->setCursor(aimNow && target ? &target->image : nullptr,
                                       target ? IVec2(target->hotX, target->hotY) : IVec2(0),
-                                      static_cast<int>(std::lround(window.value()->displayScale())));
+                                      static_cast<int>(std::lround(window.value()->pointScale())));
             aiming = aimNow;
         }
         if (!window.value()->fullscreen()) {
