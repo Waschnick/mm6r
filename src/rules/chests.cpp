@@ -133,6 +133,7 @@ Result<ChestRules> parseChestRules(std::string_view json, std::string_view sourc
     integer("/wands/items/1", out.lastWand);
     integer("/wands/charges/0", out.wandCharges[0]);
     integer("/wands/charges/1", out.wandCharges[1]);
+    integer("/wands/madeRoll", out.wandMadeRoll);
     if (const nlohmann::json::json_pointer at("/gridAt"); c.contains(at) && c.at(at).is_array()) {
         for (const auto& corner : c.at(at)) {
             if (!corner.is_array() || corner.size() != 2 || !corner[0].is_number_integer() ||

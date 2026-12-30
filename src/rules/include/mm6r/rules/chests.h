@@ -42,6 +42,9 @@ struct ChestRules {
     std::int32_t firstWand = 0;
     std::int32_t lastWand = 0;
     std::array<int, 2> wandCharges{}; // least, most
+    // A random wand is made with its Mod2 of ITEMS.TXT and a roll of this
+    // more, 0 to one less (read from the exe: 0x448bbb to 0x448bdb).
+    int wandMadeRoll = 0;
     std::vector<std::vector<std::array<int, 2>>> levels;
     // A trapped chest (DlvChest::flags & `flag`; read from the exe), opened
     // by a click on it: the selected character disarms it when the value

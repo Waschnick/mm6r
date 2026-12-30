@@ -39,6 +39,7 @@ TEST_CASE("chests: the rules read from the exe") {
     REQUIRE(rules.gridAt.size() == 8);
     CHECK(rules.gridAt[0] == std::array<int, 2>{42, 34});
     CHECK(rules.gridAt[1] == std::array<int, 2>{18, 30});
+    CHECK(rules.wandMadeRoll == 6); // 0x448bbb to 0x448bdb: rand() % 6 over the wand's Mod2
     CHECK(findOf(rules, 0) == Find::Nothing);
     CHECK(findOf(rules, 19) == Find::Nothing);
     CHECK(findOf(rules, 20) == Find::Gold);

@@ -1076,6 +1076,8 @@ public:
     // is one random item and the grid 9 x 9.
     void setChestRules(const rules::ChestRules& rules) { m_chestRules = rules; }
     void setTreasureGold(const rules::TreasureGold& gold) { m_treasureGold = gold; }
+    // The tables random items are made from, with the wands' roll of the chest rules.
+    [[nodiscard]] rules::ItemTables itemTables() const;
     // The character the party acts through (0 to 3).
     void select(std::size_t character) noexcept {
         m_selected = character;

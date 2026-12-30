@@ -23,8 +23,6 @@ using core::Result;
 namespace {
 
 constexpr std::size_t kPercent = 100;
-// A wand is made with 0 to 5 charges more than its Mod2 (read from the exe).
-constexpr std::size_t kWandChargeRoll = 6;
 
 using data::BonusGroup;
 
@@ -217,7 +215,10 @@ std::optional<CharacterItem> generateItem(const ItemTables& tables, int treasure
     CharacterItem item{.number = tables.random->items[*chosen].number};
     const auto* kind = tables.items->find(item.number);
     if (kind != nullptr && equalsIgnoringCase(kind->equipStat, "WeaponW")) {
-        item.charges = std::max(0, kind->mod2) + static_cast<int>(random(kWandChargeRoll));
+        const int extra = tables.wandChargeRoll > 0
+                              ? static_cast<int>(random(static_cast<std::size_t>(tables.wandChargeRoll)))
+                              : 0;
+        item.charges = std::max(0, kind->mod2) + extra;
         item.maxCharges = static_cast<std::uint8_t>(std::min(item.charges, 0xFF));
         return item;
     }

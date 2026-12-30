@@ -118,7 +118,7 @@ TEST_CASE("generateItem gives a weapon only special bonuses of the levels that m
     CHECK(plain.special == 0);
 }
 
-TEST_CASE("generateItem charges a wand: Mod2 of its row and up to 5 more") {
+TEST_CASE("generateItem charges a wand: Mod2 of its row and a roll of the rules' more") {
     Fixture f;
     f.items = mm6r::data::ItemTable::parse(
         mm6r::data::TabTable::parse("Item #\tPic\tName\tValue\tEquip Stat\tSkill Group\tMod1\tMod2\r\n"
@@ -126,10 +126,14 @@ TEST_CASE("generateItem charges a wand: Mod2 of its row and up to 5 more") {
                                     "ITEMS.TXT")
             .value());
     f.random.items = {{.number = 3, .chance = {5, 0, 0, 0, 0, 0}}};
-    // The kind, then its charges, a roll of 6.
-    CHECK(made(generateItem(f.tables(), 1, Rolls({0, 0}))).charges == 40);
-    CHECK(made(generateItem(f.tables(), 1, Rolls({0, 6}))).charges == 40);
-    const auto wand = made(generateItem(f.tables(), 1, Rolls({0, 5})));
+    // Without a roll in the rules, Mod2 alone.
+    CHECK(made(generateItem(f.tables(), 1, Rolls({0, 5}))).charges == 40);
+    // The kind, then its charges, a roll of 6 (rules/mm6.json, chests.wands.madeRoll).
+    auto tables = f.tables();
+    tables.wandChargeRoll = 6;
+    CHECK(made(generateItem(tables, 1, Rolls({0, 0}))).charges == 40);
+    CHECK(made(generateItem(tables, 1, Rolls({0, 6}))).charges == 40);
+    const auto wand = made(generateItem(tables, 1, Rolls({0, 5})));
     CHECK(wand.number == 3);
     CHECK(wand.charges == 45);
     CHECK(wand.maxCharges == 45);
@@ -140,7 +144,7 @@ TEST_CASE("generateItem charges a wand: Mod2 of its row and up to 5 more") {
                                     "3\tc\tBlade\t1\tWeapon\tSword\t3d3\t4\r\n",
                                     "ITEMS.TXT")
             .value());
-    CHECK(made(generateItem(f.tables(), 1, Rolls({0, 99, 5}))).charges == 0);
+    CHECK(made(generateItem(tables, 1, Rolls({0, 99, 5}))).charges == 0);
 }
 
 TEST_CASE("generateItem picks as the exe does and makes artifacts at level 6") {
