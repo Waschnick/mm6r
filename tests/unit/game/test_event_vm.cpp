@@ -121,6 +121,36 @@ TEST_CASE("EventVM starts an event at a record of it") {
     CHECK(host.performed.size() == 1);
 }
 
+TEST_CASE("EventVM runs only the first of the records with one step number") {
+    const auto script = ScriptBuilder{}
+                            .add(1, 0, EvtOp::Hint, {3})
+                            .add(1, 0, EvtOp::SpeakInHouse, {3, 0, 0, 0})
+                            .add(1, 0, EvtOp::Hint, {4})
+                            .add(1, 0, EvtOp::SpeakInHouse, {4, 0, 0, 0})
+                            .add(1, 1, EvtOp::Set, {1, 5, 0, 0, 0})
+                            .add(1, 0, EvtOp::Set, {1, 6, 0, 0, 0})
+                            .build();
+    RecordingHost host;
+    EventVM vm(script, host);
+    std::vector<int> houses;
+    vm.setTrace([&houses](const EvtStep& step) {
+        if (step.op == op(EvtOp::SpeakInHouse)) {
+            houses.push_back(static_cast<int>(step.args[0]));
+        }
+    });
+
+    CHECK(vm.start(1) == EventVM::State::Finished);
+    CHECK(houses == std::vector<int>{3});
+    CHECK(host.performed == std::vector<std::uint8_t>{op(EvtOp::SpeakInHouse)});
+    CHECK(host.log == std::vector<std::string>{"set 1 5"});
+
+    // Nor does one that goes on after the first (EventVM::next) run the second.
+    host.log.clear();
+    CHECK(vm.start(1, 2) == EventVM::State::Finished);
+    CHECK(houses == std::vector<int>{3});
+    CHECK(host.log == std::vector<std::string>{"set 1 5"});
+}
+
 TEST_CASE("EventVM jumps on Compare, CheckSkill and GoTo") {
     const auto script = ScriptBuilder{}
                             .add(1, 0, EvtOp::Compare, {0x11, 5, 0, 0, 0, 3})

@@ -46,6 +46,12 @@ bool describesEvent(EvtOp op) {
     }
 }
 
+// Records that share the number of the step they describe and do not count as it.
+bool labelsStep(const EvtStep& step) {
+    return step.op == static_cast<std::uint8_t>(EvtOp::Hint) ||
+           step.op == static_cast<std::uint8_t>(EvtOp::MazeInfo);
+}
+
 } // namespace
 
 EventVM::EventVM(const data::EvtScript& script, EventHost& host) : m_script(&script), m_host(&host) {}
@@ -75,7 +81,7 @@ const EvtStep* EventVM::question() const {
 
 std::optional<std::size_t> EventVM::find(std::uint8_t step) const {
     for (std::size_t i = 0; i < m_event.size(); ++i) {
-        if (m_event[i].step == step) {
+        if (m_event[i].step == step && !labelsStep(m_event[i])) {
             return i;
         }
     }
@@ -100,6 +106,10 @@ EventVM::State EventVM::run() {
         }
         const std::size_t index = m_next++;
         const EvtStep& step = m_event[index];
+        // Of several records of one step only the first runs (read from the exe).
+        if (!labelsStep(step) && find(step.step) != index) {
+            continue;
+        }
         if (m_trace) {
             m_trace(step);
         }
