@@ -456,10 +456,8 @@ std::vector<std::byte> newOverlaySave() {
 }
 
 Result<SavedParty> parsePartySave(std::span<const std::byte> bytes, const std::string& source) {
-    constexpr std::size_t kEnd = kCharacters + (4 * SavedCharacter::kSize);
-    if (bytes.size() < kEnd) {
-        return makeError(std::format("too short: {} bytes, the characters end at {}", bytes.size(), kEnd),
-                         source);
+    if (bytes.size() != kPartySaveSize) {
+        return makeError(std::format("{} bytes, party.bin has {}", bytes.size(), kPartySaveSize), source);
     }
     SavedParty party;
     Fields in(BinaryReader(bytes, source));
@@ -543,26 +541,24 @@ Result<SavedParty> parsePartySave(std::span<const std::byte> bytes, const std::s
         hired.acted = in.at<std::uint32_t>(at + kHirelingActed) != 0;
         party.hirelings.at(i) = std::move(hired);
     }
-    if (bytes.size() >= kPartySaveSize) {
-        in.seek(kHand);
-        party.hand = readItem(in);
-        party.wearCountedTo = in.at<std::uint64_t>(kWearCountedTo);
-        in.seek(kDayCounters);
-        for (auto& began : party.dayCounters) {
-            began = in.next<std::int64_t>();
-        }
-        in.seek(kRestockAt);
-        for (auto& due : party.restockAt) {
-            due = in.next<std::int64_t>();
-        }
-        in.seek(kUsualGoods);
-        for (auto& item : party.usualGoods) {
-            item = readItem(in);
-        }
-        in.seek(kSpecialGoods);
-        for (auto& item : party.specialGoods) {
-            item = readItem(in);
-        }
+    in.seek(kHand);
+    party.hand = readItem(in);
+    party.wearCountedTo = in.at<std::uint64_t>(kWearCountedTo);
+    in.seek(kDayCounters);
+    for (auto& began : party.dayCounters) {
+        began = in.next<std::int64_t>();
+    }
+    in.seek(kRestockAt);
+    for (auto& due : party.restockAt) {
+        due = in.next<std::int64_t>();
+    }
+    in.seek(kUsualGoods);
+    for (auto& item : party.usualGoods) {
+        item = readItem(in);
+    }
+    in.seek(kSpecialGoods);
+    for (auto& item : party.specialGoods) {
+        item = readItem(in);
     }
     return party;
 }

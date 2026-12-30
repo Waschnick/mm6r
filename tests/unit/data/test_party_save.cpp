@@ -268,11 +268,16 @@ TEST_CASE("newPartySave is a party.bin nothing is said in") {
     CHECK(mm6r::data::newOverlaySave().size() == 1008);
 }
 
-TEST_CASE("parsePartySave refuses a party.bin too short for four characters") {
-    const std::vector<std::byte> bytes(kFirst + (4 * SavedCharacter::kSize) - 1);
-    const auto parsed = parsePartySave(bytes, "party.bin");
-    REQUIRE_FALSE(parsed.ok());
-    CHECK(parsed.error().context == "party.bin");
+TEST_CASE("parsePartySave refuses a party.bin of another size than the original's") {
+    constexpr std::size_t kCharactersEnd = kFirst + (4 * SavedCharacter::kSize);
+    for (const std::size_t size : {std::size_t{0}, kCharactersEnd - 1, kCharactersEnd, kPartySize / 2,
+                                   kPartySize - 1, kPartySize + 1}) {
+        CAPTURE(size);
+        const std::vector<std::byte> bytes(size);
+        const auto parsed = parsePartySave(bytes, "party.bin");
+        REQUIRE_FALSE(parsed.ok());
+        CHECK(parsed.error().context == "party.bin");
+    }
 }
 
 TEST_CASE("writePartySave keeps what it does not know and writes what changed") {
