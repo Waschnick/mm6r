@@ -13,6 +13,7 @@
 #include "mm6r/core/log.h"
 #include "mm6r/data/lod_image.h"
 #include "mm6r/data/sprite_frames.h"
+#include "mm6r/data/tab_table.h"
 #include "mm6r/game/collision.h"
 #include "mm6r/game/doors.h"
 #include "mm6r/game/fixed_step.h"
@@ -36,7 +37,6 @@
 
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -957,12 +957,11 @@ int run(int argc, char** argv) {
             hideInterface = true;
         } else if (text.starts_with("--hour=")) {
             const std::string_view value = text.substr(7);
-            float parsed = 0.0f;
-            const auto result = std::from_chars(value.data(), value.data() + value.size(), parsed);
-            if (result.ec != std::errc{} || result.ptr != value.data() + value.size()) {
+            const auto parsed = mm6r::data::cellReal(value);
+            if (!parsed) {
                 return usage();
             }
-            hour = parsed;
+            hour = static_cast<float>(*parsed);
         } else {
             args.emplace_back(arg);
         }
@@ -972,10 +971,11 @@ int run(int argc, char** argv) {
     const bool hasCamera = args.size() == 8;
     for (std::size_t i = 0; hasCamera && i < camera.size(); ++i) {
         const std::string_view text = args[4 + i];
-        const auto parsed = std::from_chars(text.data(), text.data() + text.size(), camera[i]);
-        if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size()) {
+        const auto parsed = mm6r::data::cellReal(text);
+        if (!parsed) {
             return usage();
         }
+        camera[i] = static_cast<float>(*parsed);
     }
     if (args.size() != 2 && args.size() != 4 && !hasCamera) {
         return usage();

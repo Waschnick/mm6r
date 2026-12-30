@@ -92,6 +92,12 @@ TEST_CASE("cellReal reads numbers with a decimal point") {
     CHECK(mm6r::data::cellReal(" 10 ") == doctest::Approx(10.0));
     CHECK_FALSE(mm6r::data::cellReal("Val").has_value());
     CHECK_FALSE(mm6r::data::cellReal("").has_value());
+    CHECK(mm6r::data::cellReal("-.25") == doctest::Approx(-0.25));
+    // Numbers only, whole: nothing else that strtod would take.
+    for (const auto* text : {"+1", "1.5x", "0x10", "inf", "nan", "1 2", ".", "-", "1e"}) {
+        CAPTURE(text);
+        CHECK_FALSE(mm6r::data::cellReal(text).has_value());
+    }
 }
 
 TEST_CASE("cellNumber reads whole numbers and nothing else") {

@@ -1,6 +1,7 @@
 #include "mm6r/data/tab_table.h"
 
 #include <charconv>
+#include <cstdlib>
 #include <format>
 #include <utility>
 
@@ -81,9 +82,16 @@ std::optional<double> cellReal(std::string_view cell) {
     while (!cell.empty() && cell.back() == ' ') {
         cell.remove_suffix(1);
     }
-    double value = 0.0;
-    const auto [end, error] = std::from_chars(cell.data(), cell.data() + cell.size(), value);
-    if (cell.empty() || error != std::errc{} || end != cell.data() + cell.size()) {
+    // Not std::from_chars: Apple's library has it for real numbers only from
+    // macOS 26 on. Only what a plain number is made of reaches strtod (no
+    // sign +, hexadecimal, inf or nan); the program never leaves the C locale.
+    if (cell.empty() || cell.front() == '+' || cell.find_first_not_of("0123456789.-+eE") != cell.npos) {
+        return std::nullopt;
+    }
+    const std::string text(cell);
+    char* end = nullptr;
+    const double value = std::strtod(text.c_str(), &end);
+    if (end != text.c_str() + text.size()) {
         return std::nullopt;
     }
     return value;
