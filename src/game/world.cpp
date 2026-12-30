@@ -344,12 +344,7 @@ public:
                 // To 0, 0, 0 of the same map: nowhere (the doors of castles).
                 std::optional<World::Move> to;
                 if (!(move->map.empty() && move->position == std::array<std::int32_t, 3>{})) {
-                    to = World::Move{.map = move->map,
-                                     .placement = {.position = {static_cast<float>(move->position[0]),
-                                                                static_cast<float>(move->position[1]),
-                                                                static_cast<float>(move->position[2])},
-                                                   .yaw = static_cast<float>(move->yaw) * 2.0f *
-                                                          std::numbers::pi_v<float> / kAngleUnitsPerTurn}};
+                    to = World::Move{.map = move->map, .to = Destination::of(*move)};
                 }
                 // One naming an entrance or a dialog asks first and the event
                 // waits (World::atEntrance, World::leaving; read from the exe).
@@ -867,24 +862,55 @@ std::optional<Placement> partyStart(std::span<const data::BlvDecoration> decorat
     constexpr std::string_view kPartyStart = "party start";
     for (const auto& decoration : decorations) {
         if (std::ranges::equal(decoration.name, kPartyStart, {}, lowerAscii)) {
+            // Without a rotation it faces by its degrees (read from the exe).
+            constexpr float kDegreesPerTurn = 360.0f;
+            const float turns = decoration.rotation != 0
+                                    ? static_cast<float>(decoration.rotation) / kAngleUnitsPerTurn
+                                    : static_cast<float>(decoration.unknown14[3]) / kDegreesPerTurn;
             return Placement{.position = {static_cast<float>(decoration.position[0]),
                                           static_cast<float>(decoration.position[1]),
                                           static_cast<float>(decoration.position[2])},
-                             .yaw = static_cast<float>(decoration.rotation) * 2.0f *
-                                    std::numbers::pi_v<float> / kAngleUnitsPerTurn};
+                             .yaw = turns * 2.0f * std::numbers::pi_v<float>};
         }
     }
     return std::nullopt;
 }
 
+Destination Destination::at(const Placement& placement) {
+    return {.x = placement.position.x,
+            .y = placement.position.y,
+            .z = placement.position.z,
+            .yaw = placement.yaw};
+}
+
+Destination Destination::of(const data::EvtMoveToMap& move) {
+    const auto along = [&move](std::int32_t value) {
+        return value != 0 || move.map.empty() ? std::optional(static_cast<float>(value)) : std::nullopt;
+    };
+    Destination to{.x = along(move.position[0]),
+                   .y = along(move.position[1]),
+                   .z = along(move.position[2]),
+                   .yaw = std::nullopt};
+    if (move.yaw != 0) {
+        to.yaw = static_cast<float>(move.yaw) * 2.0f * std::numbers::pi_v<float> / kAngleUnitsPerTurn;
+    }
+    return to;
+}
+
+Placement Destination::from(const Placement& base) const noexcept {
+    return {
+        .position = {x.value_or(base.position.x), y.value_or(base.position.y), z.value_or(base.position.z)},
+        .yaw = yaw.value_or(base.yaw)};
+}
+
 Result<void> World::enter(std::string_view file, Placement placement) {
     tellLeaving(file);
-    return load(file, placement);
+    return load(file, Destination::at(placement));
 }
 
 Result<void> World::enterAtStart(std::string_view file) {
     tellLeaving(file);
-    return load(file, std::nullopt);
+    return load(file, Destination{});
 }
 
 Result<void> World::travel(std::string_view file, int days, std::optional<Placement> arrival) {
@@ -896,7 +922,7 @@ Result<void> World::travel(std::string_view file, int days, std::optional<Placem
     const auto ticks = m_clock.ticks();
     m_clock.setTicks(ticks + (static_cast<std::uint64_t>(std::max(days, 0)) * GameClock::kMinutesPerDay *
                               GameClock::kTicksPerMinute));
-    if (auto entered = load(file, arrival); !entered) {
+    if (auto entered = load(file, arrival ? Destination::at(*arrival) : Destination{}); !entered) {
         m_clock.setTicks(ticks);
         return entered.error();
     }
@@ -912,7 +938,7 @@ void World::tellLeaving(std::string_view file) {
     }
 }
 
-Result<void> World::load(std::string_view file, std::optional<Placement> placement) {
+Result<void> World::load(std::string_view file, const Destination& to) {
     std::string lower(file);
     std::ranges::transform(lower, lower.begin(), lowerAscii);
     const std::string_view name = std::string_view(lower).substr(0, lower.size() < 4 ? 0 : lower.size() - 4);
@@ -943,6 +969,12 @@ Result<void> World::load(std::string_view file, std::optional<Placement> placeme
             map.state = *state;
         }
     };
+    Placement placement;
+    const auto arrive = [&](std::span<const data::BlvDecoration> decorations) {
+        const auto start = partyStart(decorations);
+        placement = to.from(start.value_or(m_body.placement));
+        return start || to.named();
+    };
     if (lower.ends_with(".odm")) {
         auto map = m_maps->outdoor(name);
         if (map) {
@@ -954,11 +986,8 @@ Result<void> World::load(std::string_view file, std::optional<Placement> placeme
         if (!map) {
             return map.error();
         }
-        if (!placement) {
-            placement = partyStart(map.value().geometry.decorations);
-            if (!placement) {
-                return core::makeError("the map has no party start", std::string(file));
-            }
+        if (!arrive(map.value().geometry.decorations)) {
+            return core::makeError("the map has no party start", std::string(file));
         }
         m_modelBoxes.clear();
         for (const auto& model : map.value().geometry.models) {
@@ -984,11 +1013,8 @@ Result<void> World::load(std::string_view file, std::optional<Placement> placeme
         if (!map) {
             return map.error();
         }
-        if (!placement) {
-            placement = partyStart(map.value().geometry.decorations);
-            if (!placement) {
-                return core::makeError("the map has no party start", std::string(file));
-            }
+        if (!arrive(map.value().geometry.decorations)) {
+            return core::makeError("the map has no party start", std::string(file));
         }
         m_doors.emplace(map.value().geometry, map.value().state);
         m_map = std::move(map).value();
@@ -1035,14 +1061,14 @@ Result<void> World::load(std::string_view file, std::optional<Placement> placeme
     m_scriptCasts.clear();
     placeMonsters(remade);
     ++m_loads;
-    m_body = PartyBody{.placement = *placement};
+    m_body = PartyBody{.placement = placement};
     if (cameFrom) {
         homeMonsters();
     }
     if (std::exchange(m_arrivesFlying, false)) {
         m_body.flying = true;
         m_body.onGround = false;
-        m_body.highest = placement->position.z;
+        m_body.highest = placement.position.z;
     }
     m_script = std::move(script).value();
     m_messages.clear();
@@ -6299,7 +6325,7 @@ void World::speak(std::uint32_t npc) {
 
 Result<void> World::moveParty(const Move& move) {
     if (move.map.empty()) {
-        m_body = PartyBody{.placement = move.placement};
+        m_body = PartyBody{.placement = move.to.from(m_body.placement)};
         m_house.reset();
         return {};
     }
@@ -6308,7 +6334,7 @@ Result<void> World::moveParty(const Move& move) {
         return {};
     }
     // A map that cannot be loaded leaves the party where it is.
-    return load(move.map, move.placement);
+    return load(move.map, move.to);
 }
 
 Result<void> World::goThrough() {
@@ -6372,7 +6398,7 @@ Result<void> World::goThrough() {
     if (passage->move) {
         // A house's way on comes out where its map says (read from the exe).
         auto moved = std::exchange(m_entranceAtStart, false) && !storyDoomed()
-                         ? load(passage->move->map, std::nullopt)
+                         ? load(passage->move->map, Destination{})
                          : moveParty(*passage->move);
         if (!moved) {
             return moved;
@@ -7054,13 +7080,14 @@ void World::askHouseExit() {
     }
     const auto* here = m_maps->houses().find(*m_house);
     const auto place = static_cast<std::size_t>(-here->exitQuest) - 1;
-    Move move{.map = map, .placement = {}};
+    Move move{.map = map, .to = {}};
     m_entranceAtStart = here->exitQuest >= 0 || place >= m_story.exitPlaces.size();
     if (!m_entranceAtStart) {
         const auto& at = m_story.exitPlaces[place];
-        move.placement = {
-            .position = Vec3(static_cast<float>(at[0]), static_cast<float>(at[1]), static_cast<float>(at[2])),
-            .yaw = static_cast<float>(at[3]) * 2.0f * std::numbers::pi_v<float> / kAngleUnitsPerTurn};
+        move.to = Destination::at(
+            {.position =
+                 Vec3(static_cast<float>(at[0]), static_cast<float>(at[1]), static_cast<float>(at[2])),
+             .yaw = static_cast<float>(at[3]) * 2.0f * std::numbers::pi_v<float> / kAngleUnitsPerTurn});
     }
     m_passageDialog = static_cast<std::uint8_t>(here->exitPicture);
     m_entrance = Entrance{.house = *m_house, .move = std::move(move), .event = 0, .next = 0};
@@ -7365,13 +7392,14 @@ Result<bool> World::crossEdge() {
     }
     // Asked first, as the way out (read from the exe); it goes when the party goes through.
     if (!m_leaving) {
-        m_leaving = Entrance{.house = 0,
-                             .move = Move{.map = *neighbour,
-                                          .placement = {.position = arrivalPosition(m_body.placement.position,
-                                                                                    *step, m_travel),
-                                                        .yaw = m_body.placement.yaw}},
-                             .event = 0,
-                             .next = 0};
+        m_leaving = Entrance{
+            .house = 0,
+            .move = Move{.map = *neighbour,
+                         .to = Destination::at(
+                             {.position = arrivalPosition(m_body.placement.position, *step, m_travel),
+                              .yaw = m_body.placement.yaw})},
+            .event = 0,
+            .next = 0};
         m_walkDays = m_walkDaysOf ? m_walkDaysOf(m_travel.days) : m_travel.days;
         m_passageDialog = m_travel.dialog;
     }
