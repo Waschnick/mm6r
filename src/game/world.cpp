@@ -904,6 +904,18 @@ Result<void> World::travel(std::string_view file, int days, std::optional<Placem
     return {};
 }
 
+Result<void> World::returnFromDeath(std::string_view file, int days, const Placement& arrival) {
+    stopTurns();
+    if (m_file != file) {
+        return travel(file, days, arrival);
+    }
+    m_clock.setTicks(m_clock.ticks() + (static_cast<std::uint64_t>(std::max(days, 0)) *
+                                        GameClock::kMinutesPerDay * GameClock::kTicksPerMinute));
+    placeParty(arrival);
+    homeMonsters();
+    return {};
+}
+
 void World::tellLeaving(std::string_view file) {
     const auto lower = [](char c) { return lowerAscii(c); };
     if (m_leavingMap && !file.empty() && !m_file.empty() &&
@@ -7620,6 +7632,14 @@ bool World::endTurns() {
     if (!m_turns || !m_turnRules) {
         return false;
     }
+    stopTurns();
+    return true;
+}
+
+void World::stopTurns() {
+    if (!m_turns || !m_turnRules) {
+        return;
+    }
     const auto& turns = *m_turns;
     const auto& turnRules = *m_turnRules;
     // What each waits becomes its recovery (read from the exe, FUN_00405bd0).
@@ -7631,7 +7651,6 @@ bool World::endTurns() {
     }
     m_turns.reset();
     sound("turnsEnd");
-    return true;
 }
 
 std::optional<std::size_t> World::turnOf() const {
