@@ -3928,16 +3928,12 @@ void World::spawnItems() {
             if (kind == m_itemKinds.end()) {
                 break;
             }
-            auto item = rules::generateItem(
-                {.items = &m_maps->items(),
-                 .standard = &bonuses.standard,
-                 .special = &bonuses.special,
-                 .random = &bonuses.random},
-                index, random, [&kind](const data::Item& one) { return kind->second.accepts(one); });
-            if (item) {
-                rules::chargeWand(*m_chestRules, *item, random);
-            }
-            return item;
+            return rules::generateItem({.items = &m_maps->items(),
+                                        .standard = &bonuses.standard,
+                                        .special = &bonuses.special,
+                                        .random = &bonuses.random},
+                                       index, random,
+                                       [&kind](const data::Item& one) { return kind->second.accepts(one); });
         }
         }
         return std::nullopt;

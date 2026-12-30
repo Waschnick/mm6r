@@ -38,7 +38,8 @@ struct ItemTables {
                                   int treasureLevel) noexcept;
 
 // A random item of treasure level 1 ... 6 (08), as the tables describe it:
-// its kind by the chances of RNDITEMS.TXT at that level; a weapon may get a
+// its kind by the chances of RNDITEMS.TXT at that level; a wand is charged by
+// its Mod2 of ITEMS.TXT and up to 5 more; a weapon may get a
 // special bonus, anything else worn a standard or a special one, by the
 // chances by level; a standard bonus by its chance for the group, of a
 // strength in the range of the level; a special one by its chance among
