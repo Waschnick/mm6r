@@ -15,6 +15,7 @@
 #include "mm6r/rules/inventory.h"
 #include "mm6r/rules/journeys.h"
 #include "mm6r/rules/monster_acts.h"
+#include "mm6r/rules/new_game.h"
 #include "mm6r/rules/party_creation.h"
 #include "mm6r/rules/ruleset.h"
 #include "mm6r/rules/shop.h"
@@ -7373,6 +7374,27 @@ TEST_CASE("World: those of the worst name go to prison, not to the throne") {
     CHECK(world.roster().characters[0].recovery == 0);
     CHECK(world.roster().characters[1].hasAward(83));
     CHECK(said(world) == std::vector<std::string>{"A year."});
+}
+
+TEST_CASE(
+    "World begins a new game with its gold and food, and the Seer gives back the letter it starts with") {
+    const auto start = mm6r::rules::loadNewGame(std::filesystem::path(MM6R_RULES_DIR) / "mm6.json");
+    REQUIRE(start.ok());
+    FakeMaps maps;
+    World world(maps, kTravel);
+    world.setStory(mm6Ruleset().story, {});
+    world.beginGame(start.value());
+    CHECK(world.roster().gold == start.value().gold);
+    CHECK(world.roster().food == start.value().food);
+    CHECK(world.hasQuestBit(81)); // the letter's first quest
+    constexpr std::int32_t kLetter = 505;
+    world.putAway(mm6r::rules::CharacterItem{.number = kLetter});
+    CHECK(world.askLost() == 0); // not lost
+    World lost(maps, kTravel);
+    lost.setStory(mm6Ruleset().story, {});
+    lost.beginGame(start.value());
+    CHECK(lost.askLost() == kLetter);
+    CHECK(lost.carries(kLetter));
 }
 
 TEST_CASE("World: the Reactor's death loses the game without the Ritual, else its map must be escaped") {

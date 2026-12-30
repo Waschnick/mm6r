@@ -785,8 +785,7 @@ core::Result<std::unique_ptr<InGame>> InGame::start(const assets::AssetCatalog& 
         }
     }
     if (opening != Opening::Given) {
-        game->m_world.roster().gold = newGame.gold;
-        game->m_world.roster().food = newGame.food;
+        game->m_world.beginGame(newGame);
     }
     // The loading screen of a new game and the bar between maps.
     {

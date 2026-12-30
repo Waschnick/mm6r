@@ -29,6 +29,7 @@
 #include "mm6r/rules/monster_blows.h"
 #include "mm6r/rules/monster_record.h"
 #include "mm6r/rules/movement.h"
+#include "mm6r/rules/new_game.h"
 #include "mm6r/rules/objects.h"
 #include "mm6r/rules/portraits.h"
 #include "mm6r/rules/rest.h"
@@ -1074,6 +1075,8 @@ public:
     [[nodiscard]] const std::set<std::int32_t>& questBits() const noexcept { return m_questBits; }
     [[nodiscard]] const std::set<std::int32_t>& autonotes() const noexcept { return m_autonotes; }
     void setQuestBits(std::set<std::int32_t> bits) { m_questBits = std::move(bits); }
+    // The gold, food and quest bits a new game gives the party.
+    void beginGame(const rules::NewGame& newGame);
     void setAutonotes(std::set<std::int32_t> notes) { m_autonotes = std::move(notes); }
     void addAutonote(std::int32_t note) { m_autonotes.insert(note); }
     // The Seer asked about the month's pilgrimage: in a new month the

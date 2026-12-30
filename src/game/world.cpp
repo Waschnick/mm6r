@@ -5831,6 +5831,12 @@ void World::logOnMap(Action action, ActionParams params) {
     m_logOnMap.emplace_back(action, std::move(params));
 }
 
+void World::beginGame(const rules::NewGame& newGame) {
+    m_party.gold = newGame.gold;
+    m_party.food = newGame.food;
+    m_questBits = {newGame.questBits.begin(), newGame.questBits.end()};
+}
+
 void World::logParty(bool newGame) {
     const auto date = m_clock.date();
     if (newGame) {

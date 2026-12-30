@@ -337,7 +337,8 @@
     "map": "oute3.odm",
     "hour": 9,
     "gold": 200,
-    "food": 7
+    "food": 7,
+    "questBits": [81, 181]
   },
   "saves": {"slots": 40, "autosaveText": 16, "emptyText": 72, "never": "zarena.blv", "neverText": 583, "firstSky": "sky01"},
   "skills": [
