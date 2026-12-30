@@ -172,6 +172,7 @@
     "unsaved": "mm6r has stopped because of an error. The report could not be saved; here it is (Ctrl+C copies it), please attach it to an issue at https://github.com/vvv104/mm6r/issues\n\n%s"
   },
   "ui": {
+    "notLoaded": "The save could not be loaded",
     "notSaved": "The game could not be saved",
     "notYet": "Not made yet",
     "saved": "Game saved"

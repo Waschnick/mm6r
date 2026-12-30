@@ -275,6 +275,15 @@ Result<void> bringSave(World& world, const SavedGame& save, const MapSource& map
     return {};
 }
 
+Result<void> goOnFrom(World& world, const SavedGame& save, const MapSource& maps,
+                      const rules::CharacterRules& rules, const std::string& map,
+                      const std::optional<Placement>& at) {
+    if (auto brought = bringSave(world, save, maps, rules); !brought) {
+        return brought.error();
+    }
+    return at ? world.enter(map, *at) : world.enterAtStart(map);
+}
+
 Result<std::vector<data::LodFile>> saveFiles(World& world, const MapSource& maps,
                                              const rules::CharacterRules& rules, const std::string& name) {
     // The files by their names, the order of the original's. It keeps a second

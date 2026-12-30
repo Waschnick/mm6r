@@ -748,6 +748,7 @@ int play(const Arguments& args) {
             auto loaded = startSaved(*file, /*asGiven=*/false);
             if (!loaded) {
                 log->error("{}: {}", loaded.error().context, loaded.error().message);
+                game.value()->tellNotLoaded();
                 continue;
             }
             game = std::move(loaded);

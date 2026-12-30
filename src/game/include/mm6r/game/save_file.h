@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -46,6 +47,14 @@ struct SavedGame {
 // loads, its timers and its refill go by them.
 [[nodiscard]] core::Result<void> bringSave(World& world, const SavedGame& save, const MapSource& maps,
                                            const rules::CharacterRules& rules);
+
+// bringSave, then the party into `map` (the save's own, or another it is
+// taken to), at `at` or at its Party Start without it. An error for a save
+// whose map is not named, not there or does not read: `world` is of no use
+// then, and the game before must go on.
+[[nodiscard]] core::Result<void> goOnFrom(World& world, const SavedGame& save, const MapSource& maps,
+                                          const rules::CharacterRules& rules, const std::string& map,
+                                          const std::optional<Placement>& at);
 
 // The game as it is in `world`, the files of a save but its picture: `name`
 // the player gave it. What we do not read stays as the save the game went on

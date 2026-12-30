@@ -5,6 +5,7 @@
 #include "mm6r/data/dlv.h"
 #include "mm6r/data/lod_archive.h"
 #include "mm6r/data/lod_entry.h"
+#include "mm6r/data/lod_writer.h"
 #include "mm6r/data/map_files.h"
 #include "mm6r/data/party_save.h"
 #include "mm6r/data/pcx.h"
@@ -27,10 +28,14 @@
 #include <set>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
+#include "support/blv_writer.h"
 #include "support/data_path.h"
+#include "support/dlv_writer.h"
+#include "support/temp_dir.h"
 
 using mm6r::data::LodArchive;
 using mm6r::game::World;
@@ -173,6 +178,120 @@ TEST_CASE("saves: the original's saves brought into the game are written as they
         ++saves;
     }
     CHECK(saves > 0);
+}
+
+namespace {
+
+// One dungeon, d01.blv, read from archives made here as the game reads its
+// own; `saved` is the save's, as LodMapSource::setSaved takes it.
+class OneDungeon final : public mm6r::game::MapSource {
+public:
+    std::shared_ptr<const LodArchive> saved;
+
+    OneDungeon() {
+        mm6r::data::BlvMap map;
+        map.vertices.resize(4);
+        map.sectors.resize(1);
+        m_games = archive({packed("d01.blv", mm6r::test::writeBlv(map)),
+                           packed("d01.dlv", mm6r::test::writeDlv(mm6r::data::DlvMap{}))});
+    }
+
+    static mm6r::data::LodFile packed(const std::string& name, const std::vector<std::byte>& bytes) {
+        auto entry = mm6r::data::packMapEntry(bytes, name);
+        REQUIRE(entry.ok());
+        return {.name = name, .bytes = std::move(entry).value()};
+    }
+    static std::vector<std::byte> lod(const std::vector<mm6r::data::LodFile>& files) {
+        auto bytes = mm6r::data::writeLod("MMVI", "made here", "chapter", files);
+        REQUIRE(bytes.ok());
+        return std::move(bytes).value();
+    }
+
+    [[nodiscard]] mm6r::core::Result<mm6r::data::IndoorMapFiles>
+    indoor(std::string_view name) const override {
+        return mm6r::data::loadIndoorMap(*m_games, name, saved.get());
+    }
+    [[nodiscard]] mm6r::core::Result<mm6r::data::OutdoorMapFiles>
+    outdoor(std::string_view name) const override {
+        return mm6r::data::loadOutdoorMap(*m_games, name, saved.get());
+    }
+    [[nodiscard]] mm6r::core::Result<mm6r::game::MapScript> script(std::string_view /*name*/) const override {
+        return mm6r::game::MapScript{};
+    }
+    [[nodiscard]] const mm6r::data::TileTable& tiles() const noexcept override { return m_tiles; }
+    [[nodiscard]] const mm6r::data::DecorationList& decorations() const noexcept override {
+        return m_decorations;
+    }
+    [[nodiscard]] const mm6r::data::HouseTable& houses() const noexcept override { return m_houses; }
+    [[nodiscard]] const mm6r::data::NumberedText& text() const noexcept override { return m_text; }
+    [[nodiscard]] const mm6r::data::NpcTable& npcs() const noexcept override { return m_npcs; }
+    [[nodiscard]] const mm6r::data::NumberedText& topics() const noexcept override { return m_text; }
+    [[nodiscard]] const mm6r::game::MapScript& talk() const noexcept override { return m_talk; }
+    [[nodiscard]] const mm6r::data::ItemTable& items() const noexcept override { return m_items; }
+    [[nodiscard]] const mm6r::data::ObjectList& objects() const noexcept override { return m_objects; }
+
+private:
+    static std::shared_ptr<const LodArchive> archive(const std::vector<mm6r::data::LodFile>& files) {
+        auto read = LodArchive::fromBytes(lod(files), "made here");
+        REQUIRE(read.ok());
+        return std::make_shared<const LodArchive>(std::move(read).value());
+    }
+
+    std::shared_ptr<const LodArchive> m_games;
+    mm6r::data::TileTable m_tiles;
+    mm6r::data::DecorationList m_decorations;
+    mm6r::data::HouseTable m_houses;
+    mm6r::data::NumberedText m_text;
+    mm6r::data::NpcTable m_npcs;
+    mm6r::game::MapScript m_talk;
+    mm6r::data::ItemTable m_items;
+    mm6r::data::ObjectList m_objects;
+};
+
+// A save on `map` with `state` as its d01.dlv, written to a file and read.
+mm6r::game::SavedGame saveOn(const std::filesystem::path& dir, const std::string& map,
+                             mm6r::data::LodFile state) {
+    auto header = mm6r::data::writeSaveHeader({.name = "One", .map = map}, "header.bin");
+    REQUIRE(header.ok());
+    std::vector<mm6r::data::LodFile> files;
+    files.push_back({.name = "header.bin", .bytes = std::move(header).value()});
+    files.push_back({.name = "party.bin", .bytes = mm6r::data::newPartySave()});
+    files.push_back({.name = "npcdata.bin", .bytes = {}});
+    files.back().bytes.resize(mm6r::data::kPeopleSaveSize);
+    files.push_back(std::move(state));
+    const auto file = dir / "save000.mm6";
+    REQUIRE(mm6r::game::storeSave(file, OneDungeon::lod(files)).ok());
+    auto save = mm6r::game::openSave(file);
+    REQUIRE(save.ok()); // the Load window offers it
+    return std::move(save).value();
+}
+
+} // namespace
+
+TEST_CASE("a save whose map is not there, not named or not whole is refused, a whole one is gone on from") {
+    const auto rules = rulesOf();
+    const mm6r::test::TempDir dir;
+    OneDungeon maps;
+    const auto whole = mm6r::test::writeDlv(mm6r::data::DlvMap{});
+    const auto goOn = [&](const std::string& map, mm6r::data::LodFile state) {
+        const auto save = saveOn(dir.path(), map, std::move(state));
+        maps.saved = save.files;
+        World world(maps, rules.travel, rules.clock);
+        const auto gone =
+            mm6r::game::goOnFrom(world, save, maps, rules.characters, save.header.map, save.placement());
+        maps.saved.reset(); // the file is written anew
+        CHECK((world.mapFile() == "d01.blv") == gone.ok());
+        return gone.ok();
+    };
+    CHECK(goOn("d01.blv", OneDungeon::packed("d01.dlv", whole)));
+    for (const std::string map : {"", "d01", "nomap.blv", "nomap.odm"}) {
+        CAPTURE(map);
+        CHECK_FALSE(goOn(map, OneDungeon::packed("d01.dlv", whole)));
+    }
+    const std::vector<std::byte> half(whole.begin(), whole.begin() + std::ssize(whole) / 2);
+    CHECK_FALSE(goOn("d01.blv", OneDungeon::packed("d01.dlv", half)));
+    // Its bytes as they are stored, not a packed file.
+    CHECK_FALSE(goOn("d01.blv", {.name = "d01.dlv", .bytes = std::vector<std::byte>(16, std::byte{0xFF})}));
 }
 
 namespace {
