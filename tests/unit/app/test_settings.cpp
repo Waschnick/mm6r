@@ -238,6 +238,21 @@ TEST_CASE("places: shipped beside the game, else the source tree's") {
     std::filesystem::remove_all(root);
 }
 
+TEST_CASE("places: a save is found, and written over, by its name in any case, the exact one first") {
+    const auto root = std::filesystem::temp_directory_path() / "mm6r-case-test";
+    std::filesystem::remove_all(root);
+    std::filesystem::create_directories(root / "store");
+    std::filesystem::create_directories(root / "game");
+    const mm6r::app::SharedFolder folder{.written = root / "store", .under = root / "game"};
+    CHECK(folder.write("save001.mm6") == root / "store" / "save001.mm6");
+    std::ofstream(root / "game" / "SAVE001.MM6") << "game";
+    CHECK(std::filesystem::is_regular_file(folder.read("save001.mm6")));
+    std::ofstream(root / "store" / "Save001.mm6") << "store";
+    CHECK(std::filesystem::equivalent(folder.read("save001.mm6"), root / "store" / "Save001.mm6"));
+    CHECK(std::filesystem::equivalent(folder.write("save001.mm6"), root / "store" / "Save001.mm6"));
+    std::filesystem::remove_all(root);
+}
+
 TEST_CASE("places: the source tree is found above the program built in it") {
     const auto root = std::filesystem::temp_directory_path() / "mm6r-tree-test";
     std::filesystem::remove_all(root);

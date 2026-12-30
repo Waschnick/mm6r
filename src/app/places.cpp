@@ -19,9 +19,10 @@ namespace {
 std::optional<std::filesystem::path> childNamed(const std::filesystem::path& dir, std::string_view name) {
     std::error_code error;
     for (const auto& entry : std::filesystem::directory_iterator(dir, error)) {
-        const auto found = entry.path().filename().string();
+        // Not string(): on Windows it throws for a name outside the code page.
+        const auto found = entry.path().filename().u8string();
         if (found.size() == name.size() &&
-            std::equal(found.begin(), found.end(), name.begin(), [](char a, char b) {
+            std::equal(found.begin(), found.end(), name.begin(), [](char8_t a, char b) {
                 return std::tolower(static_cast<unsigned char>(a)) ==
                        std::tolower(static_cast<unsigned char>(b));
             })) {
@@ -106,14 +107,27 @@ std::filesystem::path virtualStoreFor(const std::filesystem::path& dir,
     return localAppData / "VirtualStore" / dir.relative_path();
 }
 
+std::filesystem::path fileNamed(const std::filesystem::path& dir, const std::filesystem::path& name) {
+    auto exact = dir / name;
+    std::error_code error;
+    if (std::filesystem::exists(exact, error)) {
+        return exact;
+    }
+    return childNamed(dir, name.string()).value_or(std::move(exact));
+}
+
 std::filesystem::path SharedFolder::read(const std::filesystem::path& name) const {
     std::error_code error;
-    auto own = written / name;
+    auto own = fileNamed(written, name);
     if (!under || std::filesystem::exists(own, error)) {
         return own;
     }
-    const auto below = *under / name;
+    const auto below = fileNamed(*under, name);
     return std::filesystem::exists(below, error) ? below : own;
+}
+
+std::filesystem::path SharedFolder::write(const std::filesystem::path& name) const {
+    return fileNamed(written, name);
 }
 
 SharedFolder sharedFolder(const std::filesystem::path& dir, bool writable,

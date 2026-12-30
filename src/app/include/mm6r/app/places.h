@@ -54,6 +54,12 @@ gameFolder(const std::optional<std::filesystem::path>& argument,
 [[nodiscard]] std::filesystem::path virtualStoreFor(const std::filesystem::path& dir,
                                                     const std::filesystem::path& localAppData);
 
+// The file `name` of `dir`: the one named so exactly, else one whose name
+// differs only in case (a file system that tells the cases apart), else the
+// path it would have.
+[[nodiscard]] std::filesystem::path fileNamed(const std::filesystem::path& dir,
+                                              const std::filesystem::path& name);
+
 // A folder whose files mm6r shares with the original (Saves, mm6.ini):
 // written where the original writes them. In a folder the player may not
 // write the original's writes go to VirtualStore and it reads each file
@@ -67,9 +73,7 @@ struct SharedFolder {
     // there, else in `written`.
     [[nodiscard]] std::filesystem::path read(const std::filesystem::path& name) const;
     // The file `name` to write.
-    [[nodiscard]] std::filesystem::path write(const std::filesystem::path& name) const {
-        return written / name;
-    }
+    [[nodiscard]] std::filesystem::path write(const std::filesystem::path& name) const;
 };
 
 // `dir` itself when `writable`, else its VirtualStore over it.
