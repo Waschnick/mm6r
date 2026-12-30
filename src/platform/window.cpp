@@ -127,7 +127,13 @@ Key translateKey(SDL_Keycode key) {
     case SDLK_RCTRL:
         return Key::RightCtrl;
     case SDLK_RALT:
+#if defined(SDL_PLATFORM_MACOS)
+        // A MacBook has no right Ctrl: its right Option. Not Cmd: held with
+        // W or Q it would close the program.
+        return Key::RightCtrl;
+#else
         return Key::RightAlt;
+#endif
     case SDLK_7:
         return Key::Digit7;
     case SDLK_8:
