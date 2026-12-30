@@ -5,6 +5,7 @@
 #include "mm6r/data/dlv.h"
 #include "mm6r/data/lod_archive.h"
 #include "mm6r/data/lod_entry.h"
+#include "mm6r/data/lod_writer.h"
 #include "mm6r/data/map_files.h"
 #include "mm6r/data/party_save.h"
 #include "mm6r/data/pcx.h"
@@ -93,6 +94,26 @@ TEST_CASE("storeSave puts the file in the place of the one there, nothing left b
     CHECK(std::filesystem::file_size(file) == 10);
     CHECK(std::distance(std::filesystem::directory_iterator(file.parent_path()),
                         std::filesystem::directory_iterator{}) == 1);
+}
+
+TEST_CASE("openSave refuses a save whose party.bin is cut, and opens the whole one") {
+    const TemporaryDir dir;
+    const auto file = dir.path() / "save000.mm6";
+    const auto opens = [&file](std::size_t partySize) {
+        auto party = mm6r::data::newPartySave();
+        party.resize(partySize);
+        const std::vector<mm6r::data::LodFile> files{
+            {.name = "header.bin",
+             .bytes = mm6r::data::writeSaveHeader({.name = "One", .map = "d01.blv"}, "header.bin").value()},
+            {.name = "npcdata.bin", .bytes = std::vector<std::byte>(mm6r::data::kPeopleSaveSize)},
+            {.name = "party.bin", .bytes = std::move(party)}};
+        const auto bytes = mm6r::data::writeLod("MMVI", "", "chapter", files);
+        REQUIRE(bytes.ok());
+        REQUIRE(mm6r::game::storeSave(file, bytes.value()).ok());
+        return mm6r::game::openSave(file).ok();
+    };
+    CHECK(opens(mm6r::data::kPartySaveSize));
+    CHECK_FALSE(opens(mm6r::data::kPartySaveSize / 2));
 }
 
 // Only to a temporary folder: the saves are the player's.

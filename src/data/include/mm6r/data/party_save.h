@@ -261,7 +261,9 @@ struct SaveHeader {
 [[nodiscard]] core::Result<std::vector<std::byte>> writeSaveHeader(const SaveHeader& header,
                                                                    const std::string& source);
 
-// Reads party.bin. `source` names it in errors.
+// Reads party.bin. `source` names it in errors. Fails on another size than
+// the original's, which writes and reads it whole.
+inline constexpr std::size_t kPartySaveSize = 64720;
 [[nodiscard]] core::Result<SavedParty> parsePartySave(std::span<const std::byte> bytes,
                                                       const std::string& source);
 
@@ -271,7 +273,6 @@ struct SaveHeader {
 // original saves it from, 0x3C). The pointers to the hirelings' names are only set or
 // not: the original puts its own there as it loads. Fails on a base of
 // another size than the original's and on what its fields cannot hold.
-inline constexpr std::size_t kPartySaveSize = 64720;
 [[nodiscard]] core::Result<std::vector<std::byte>>
 writePartySave(const SavedParty& party, std::span<const std::byte> base, const std::string& source);
 
