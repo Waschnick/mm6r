@@ -184,6 +184,13 @@ public:
                        ? std::string(maps->text().at(static_cast<std::size_t>(condition.nameText)))
                        : condition.key;
         }
+        if (param == "slot") {
+            return std::to_string(n + 1);
+        }
+        if (param == "profession" && maps && n > 0) {
+            const auto* profession = maps->professions().find(static_cast<std::uint32_t>(n));
+            return profession != nullptr ? profession->name : std::to_string(n);
+        }
         if (param == "npc") {
             if (n > 0 && maps) {
                 if (const auto* npc = maps->npcs().find(static_cast<std::uint32_t>(n))) {

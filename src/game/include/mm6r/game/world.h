@@ -1016,6 +1016,8 @@ public:
     // speed and pitch; it flies with each step until it comes to rest, or
     // sinks in water. False for an item without an object kind.
     bool throwItem(const rules::CharacterItem& item, Vec3 eye, float yaw);
+    // The same of the item in the hand, which it leaves; false with none.
+    bool throwHeld(Vec3 eye, float yaw);
     // The monsters of the current map, as its state has them.
     [[nodiscard]] std::span<const data::DlvMonster> monsters() const;
     // Counts every change of groundItems (a map loaded, an item picked up).
@@ -1131,6 +1133,9 @@ public:
     // agreeing, the last one for all.
     [[nodiscard]] bool asksVote() const;
     void agreeVote();
+    // Character `caster` sets their beacon `slot`, over what was there: where
+    // the party stands and faces, till the time `expires`.
+    void setBeacon(std::size_t caster, std::size_t slot, std::int64_t expires);
     // The Seer asked about what was lost: the item given back, 0 for none.
     std::int32_t askLost();
     // The party slept: one may have left it (StoryRules::Escape), as soon as
@@ -1392,13 +1397,15 @@ public:
     // fits, row by row (read from the exe: not where clicked); false if it
     // fits nowhere or the chest has no slot free.
     bool putIntoChest(const rules::CharacterItem& item);
+    // The same of the item in the hand, which it leaves; false with none.
+    bool putHeldIntoChest();
     void closeChest() noexcept { m_openChest.reset(); }
 
     // Hirelings (read from the exe): `npc` (NPCdata.txt) or one of the street
     // joins the party in the first free place, false with both taken; one
     // dismissed is gone. Whether `npc` is with the party (as the exe, by the
-    // number or the name).
-    bool hire(Hireling hireling);
+    // number or the name). Hiring takes `price` of the party's gold.
+    bool hire(Hireling hireling, std::int64_t price = 0);
     void dismiss(std::size_t place);
     [[nodiscard]] bool isHired(const data::Npc& npc) const;
     // The professions of all with the party: its hirelings and followers.
@@ -1432,7 +1439,7 @@ public:
     [[nodiscard]] const StreetPerson* streetPerson(std::size_t monster) const;
     [[nodiscard]] const StreetPerson* streetTalked() const;
     [[nodiscard]] StreetPerson* streetTalked();
-    bool hireStreetTalked();
+    bool hireStreetTalked(std::int64_t price = 0);
     // Talks to the monster `monster` of the map's state if one of the street
     // (its sprite clicked); false if not.
     bool talkToStreet(std::size_t monster);
