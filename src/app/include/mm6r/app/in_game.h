@@ -536,7 +536,7 @@ private:
     // click on a portrait, or dropped on the doll where it is not worn): a
     // spellbook read (rules/spells.h); a scroll, a potion and the like wait
     // for the spells (M8). Whether it was used.
-    bool useHeld(std::size_t character);
+    bool useHeld(std::size_t character, platform::MouseButton button = platform::MouseButton::Left);
     [[nodiscard]] std::string itemName(const rules::CharacterItem& item) const;
     // Its value (rules::itemValue with its bonuses).
     [[nodiscard]] int itemValue(const rules::CharacterItem& item) const;
@@ -712,8 +712,7 @@ private:
     // each frame of what is under it; whether the selected character has
     // said what they made of it this press.
     std::unique_ptr<InfoPopup> m_infoPopup;
-    // A message scroll read: its name and text, shown until Escape (the exe's).
-    std::optional<std::pair<std::string, std::string>> m_scroll;
+    std::optional<ScrollRead> m_scroll; // a message scroll read, shown until closes()
     bool m_inspecting = false;
     // The item repaired by this press of the right button: identified only
     // at the next (W24).

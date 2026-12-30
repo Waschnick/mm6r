@@ -1,6 +1,7 @@
 #include "mm6r/app/in_game.h"
 #include "mm6r/assets/asset_catalog.h"
 #include "mm6r/game/map_source.h"
+#include "mm6r/platform/window.h"
 #include "mm6r/render/renderer.h"
 #include "mm6r/rules/ruleset.h"
 
@@ -382,6 +383,52 @@ struct InGameCheck {
         (void)game->useHeld(kCaster);
         return !world().held().has_value();
     }
+    // A message scroll in the hand put on a character with `button` (the left
+    // on the doll, the right on a portrait): the button is down.
+    void holdsScroll(platform::MouseButton button) {
+        std::int32_t number = 1;
+        for (; number < 1000; ++number) {
+            const auto* kind = game->m_maps->items().find(number);
+            if (kind != nullptr && kind->equipStat == "Mscroll" &&
+                !game->m_maps->scrolls().at(kind->number).empty()) {
+                break;
+            }
+        }
+        REQUIRE(number < 1000);
+        world().held() = rules::CharacterItem{.number = number};
+        who(kCaster).name = "A"; // one without a name has no face shown
+        const bool onDoll = button == platform::MouseButton::Left;
+        if (onDoll) {
+            game->m_character = kCaster;
+            game->openCharacterWindow("inventory");
+        }
+        game->draw({640, 480}); // the faces and the window placed as a frame draws them
+        render::Renderer::endFrame();
+        const auto there = [&] {
+            return onDoll ? game->m_characterWindow->toDollUnits(game->m_pointer).has_value() &&
+                                !game->m_characterWindow->bagCellAt(game->m_pointer)
+                          : game->portraitAt().has_value();
+        };
+        constexpr float kPixels = 8.0f;
+        bool found = false;
+        for (float y = 0.0f; y < 480.0f && !found; y += kPixels) {
+            for (float x = 0.0f; x < 640.0f && !found; x += kPixels) {
+                game->m_pointer = {x, y};
+                found = there();
+            }
+        }
+        REQUIRE(found);
+        turns(button, platform::Event::Type::MouseDown);
+    }
+    // `button` pressed or let go where the pointer is.
+    void turns(platform::MouseButton button, platform::Event::Type type) {
+        platform::Event event;
+        event.type = type;
+        event.position = game->m_pointer;
+        event.button = button;
+        (void)game->handleEvent(event);
+    }
+    [[nodiscard]] bool scrollShown() const { return game->m_scroll.has_value(); }
     // Another map taken up to its first frame, the film of the way skipped.
     void arrives() {
         for (int i = 0; i < 2000 && (i == 0 || world().mapLoads() != game->m_shownLoads); ++i) {
@@ -969,6 +1016,42 @@ TEST_CASE("game: hirelings' spells, special items and the Seer's shrines" *
     CHECK_FALSE(indoors.asks(39));
     CHECK(indoors.partyBuff("fly").expires == 0);
     CHECK(indoors.asks(40));
+}
+
+TEST_CASE("game: a message scroll shows its text until the button that opened it is let go" *
+          doctest::skip(!mm6r::test::hasData())) {
+    using mm6r::platform::MouseButton;
+    using Type = mm6r::platform::Event::Type;
+    const auto dir = *mm6r::test::dataPath();
+    const auto rules = mm6r::rules::loadRuleset(std::filesystem::path(MM6R_RULES_DIR), "mm6");
+    REQUIRE(rules.ok());
+    auto catalog = mm6r::assets::AssetCatalog::open(dir);
+    REQUIRE(catalog.ok());
+    catalog.value().setOwnImages(std::filesystem::path(MM6R_UI_DIR) / "images");
+    const auto maps = mm6r::game::LodMapSource::open(dir);
+    REQUIRE(maps.ok());
+    const auto renderer = mm6r::render::Renderer::createWithoutWindow({640, 480});
+    REQUIRE(renderer.ok());
+    auto game = InGame::start(catalog.value(), maps.value(), rules.value(), rules.value().newGame,
+                              InGame::Opening::Create);
+    REQUIRE(game.ok());
+    InGameCheck::play(*game.value());
+    InGameCheck check{.rules = rules.value(), .game = std::move(game).value(), .met = {}};
+    check.ready(1, mm6r::rules::Mastery::Basic);
+    for (const auto& [button, other] : {std::pair{MouseButton::Right, MouseButton::Left},
+                                        std::pair{MouseButton::Left, MouseButton::Right}}) {
+        CAPTURE(static_cast<int>(button));
+        check.holdsScroll(button);
+        CHECK(check.scrollShown());
+        check.turns(button, Type::MouseUp);
+        CHECK_FALSE(check.scrollShown());
+        CHECK(check.world().held().has_value()); // the scroll stays in the hand
+        check.holdsScroll(button);
+        check.turns(other, Type::MouseUp);
+        CHECK(check.scrollShown());
+        check.presses(mm6r::platform::Key::Escape);
+        CHECK_FALSE(check.scrollShown());
+    }
 }
 
 TEST_CASE("game: the monsters gone from a map are not shown for a moment as the party comes back" *

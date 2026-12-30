@@ -555,6 +555,12 @@ float InfoPopup::write(render::Canvas& canvas, const Font& font, std::string_vie
     return y - at.y;
 }
 
+bool closes(const platform::Event& event, const ScrollRead& scroll) noexcept {
+    using Type = platform::Event::Type;
+    return (event.type == Type::KeyDown && event.key == platform::Key::Escape) ||
+           (event.type == Type::MouseUp && event.button == scroll.button);
+}
+
 Vec2 spellCardPlace(float mouseY, float height) noexcept {
     constexpr float kLeft = 90.0f;
     constexpr float kBelow = 30.0f;   // under the pointer, or above it
