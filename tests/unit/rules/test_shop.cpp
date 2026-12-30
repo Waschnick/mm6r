@@ -239,6 +239,28 @@ TEST_CASE("shops: a place is a kind of its part picked equally, an item of it by
     CHECK(store[1].number == 2); // a cap: the random kind
 }
 
+TEST_CASE("shops: a wand on the shelf is charged") {
+    const auto rules = mm6Shops();
+    const auto* magic = rules.kindOf("Magic Shop");
+    REQUIRE(magic != nullptr);
+    const auto items = mm6r::data::ItemTable::parse(
+        mm6r::data::TabTable::parse("Item #\tPic\tName\tValue\tEquip Stat\tSkill Group\tMod1\tMod2\r\n"
+                                    "1\ta\tWand\t50\tWeaponW\tMisc\tS2\t30\r\n",
+                                    "ITEMS.TXT")
+            .value());
+    mm6r::data::RandomItemTable random;
+    random.items = {{.number = 1, .chance = {10, 0, 0, 0, 0, 0}}};
+    const mm6r::rules::ItemTables tables{.items = &items, .random = &random};
+    const mm6r::rules::HouseGoods wands{.level = 1, .kinds = {{42, 42, 42, 42}}, .picks = {}};
+    const auto stock =
+        shopStock(rules, *magic, wands, tables, [](std::size_t count) { return std::size_t{2} % count; });
+    REQUIRE(stock.size() == magic->goods);
+    for (const auto& wand : stock) {
+        CHECK(wand.number == 1);
+        CHECK(wand.charges == 32);
+    }
+}
+
 TEST_CASE("shops: a guild sells books of its schools and levels to its members") {
     const auto rules = mm6Shops();
     const auto* element = rules.guilds.kindOf("Element Guild");

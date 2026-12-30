@@ -45,6 +45,7 @@
 #include <numbers>
 #include <optional>
 #include <ostream>
+#include <random>
 #include <set>
 #include <span>
 #include <sstream>
@@ -4206,6 +4207,42 @@ TEST_CASE("game: the guard of a castle's door greets, lets in and, at Ironfist, 
     CHECK(heard(30903));
 }
 
+TEST_CASE("game: every wand the magic shops sell is charged, as its row of ITEMS.TXT says" *
+          doctest::skip(!mm6r::test::hasData())) {
+    const auto maps = mm6r::game::LodMapSource::open(*mm6r::test::dataPath());
+    REQUIRE(maps.ok());
+    const auto& shops = mm6Ruleset().shops;
+    const auto& items = maps.value().items();
+    const auto& bonuses = maps.value().itemBonuses();
+    const mm6r::rules::ItemTables tables{.items = &items,
+                                         .standard = &bonuses.standard,
+                                         .special = &bonuses.special,
+                                         .random = &bonuses.random};
+    std::minstd_rand engine(7);
+    const mm6r::rules::Random random = [&engine](std::size_t count) { return engine() % count; };
+    int wands = 0;
+    for (const auto& house : maps.value().houses().houses()) {
+        const auto* kind = shops.kindOf(house.type);
+        const auto* goods = shops.goodsOf(house.number, false);
+        if (kind == nullptr || goods == nullptr || kind->type != "Magic Shop") {
+            continue;
+        }
+        for (int stock = 0; stock < 20; ++stock) {
+            for (const auto& item : shopStock(shops, *kind, *goods, tables, random)) {
+                const auto* row = items.find(item.number);
+                if (row != nullptr && row->equipStat == "WeaponW") {
+                    ++wands;
+                    CAPTURE(item.number);
+                    CHECK(item.charges > 0);
+                    CHECK(item.charges >= row->mod2);
+                    CHECK(item.charges <= row->mod2 + 5);
+                }
+            }
+        }
+    }
+    CHECK(wands > 0);
+}
+
 TEST_CASE("game: a shop's keeper sees off who bought and who did not, and the party answers, as the exe" *
           doctest::skip(!mm6r::test::hasData())) {
     const auto maps = mm6r::game::LodMapSource::open(*mm6r::test::dataPath());
@@ -6671,6 +6708,25 @@ TEST_CASE("World's alarm: red by a hostile one within its blow, yellow within 51
     WanderingWorld far({8000, 0, 0}, 4);
     far.world.placeParty({.position = {0.0f, 0.0f, 0.0f}});
     CHECK(far.world.alarm(rules.combat) == World::Alarm::Safe);
+}
+
+TEST_CASE("World gives a charged wand of a dead monster's treasure") {
+    const auto& rules = mm6Ruleset();
+    WanderingWorld w({300, 0, 0}, 4, {}, {}, 1, "0", "L1Wand");
+    w.maps.itemTable = mm6r::data::ItemTable::parse(
+        mm6r::data::TabTable::parse("Item #\tPic\tName\tValue\tEquip Stat\tSkill Group\tMod1\tMod2\r\n"
+                                    "135\ta\tWand\t50\tWeaponW\tMisc\tS2\t30\r\n",
+                                    "ITEMS.TXT")
+            .value());
+    w.maps.bonusTables.random.items = {{.number = 135, .chance = {10, 0, 0, 0, 0, 0}}};
+    w.world.setItemKinds({{42, {.equip = {"WeaponW"}, .skills = {}}}});
+    killMonster(w);
+    REQUIRE(w.world.searchMonster(0, rules.combat).item.has_value());
+    const auto bag = w.world.bag();
+    const auto wand = std::ranges::find(bag, 135, &mm6r::rules::CharacterItem::number);
+    REQUIRE(wand != bag.end());
+    CHECK(wand->charges >= 30);
+    CHECK(wand->charges <= 35);
 }
 
 TEST_CASE("World gives the item a dead monster carries when searched") {
