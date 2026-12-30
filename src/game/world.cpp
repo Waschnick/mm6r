@@ -4096,10 +4096,10 @@ bool World::talkToStreet(std::size_t monster) {
     return true;
 }
 
-bool World::hireStreetTalked() {
+bool World::hireStreetTalked(std::int64_t price) {
     const auto* person = streetTalked();
     const auto talked = m_streetTalk;
-    if (person == nullptr || !talked || !hire(person->person)) {
+    if (person == nullptr || !talked || !hire(person->person, price)) {
         return false;
     }
     m_goneMonsters.insert(*talked);
@@ -4765,22 +4765,20 @@ void World::takeInHand(const rules::CharacterItem& item) {
 }
 
 void World::emptyHand() {
-    if (!m_held) {
+    if (!m_held || putHeldIntoChest()) {
         return;
     }
     const auto item = *m_held;
-    m_held.reset();
-    if (putIntoChest(item)) {
-        return;
-    }
     const auto shape = m_itemShapes ? m_itemShapes(item.number) : std::nullopt;
     if (shape && putInFirstBag(item, *shape, 0).has_value()) {
+        m_held.reset();
         return;
     }
     // Nothing is lost where it cannot be thrown.
     const auto& at = m_body.placement;
-    if (!shape || !throwItem(item, at.position, at.yaw)) {
+    if (!shape || !throwHeld(at.position, at.yaw)) {
         m_bag.push_back(item);
+        m_held.reset();
     }
 }
 
@@ -5172,6 +5170,16 @@ bool World::openChest(std::size_t chest) {
     }
     m_openChest = chest;
     sound("chest");
+    return true;
+}
+
+bool World::putHeldIntoChest() {
+    if (!m_held || !putIntoChest(*m_held)) {
+        return false;
+    }
+    const std::int64_t number = m_held->number;
+    m_held.reset();
+    logAction(Action::IntoChest, {{"item", number}});
     return true;
 }
 
@@ -6823,10 +6831,27 @@ std::vector<const data::Npc*> World::peopleOf(std::uint32_t number) const {
     return people;
 }
 
-bool World::hire(Hireling hireling) {
+namespace {
+
+// Who is hired or dismissed, for the log: their number only if they have one.
+ActionParams paramsOf(const Hireling& hireling) {
+    ActionParams params{{"profession", std::int64_t{hireling.profession}}};
+    if (hireling.npc != 0) {
+        params.emplace_back("npc", std::int64_t{hireling.npc});
+    }
+    return params;
+}
+
+} // namespace
+
+bool World::hire(Hireling hireling, std::int64_t price) {
     for (auto& place : m_party.hirelings) {
         if (!place) {
+            auto params = paramsOf(hireling);
+            params.emplace_back("price", price);
+            m_party.gold -= price;
             place = std::move(hireling);
+            logAction(Action::Hire, std::move(params));
             return true;
         }
     }
@@ -6834,8 +6859,10 @@ bool World::hire(Hireling hireling) {
 }
 
 void World::dismiss(std::size_t place) {
-    if (place < m_party.hirelings.size()) {
+    if (place < m_party.hirelings.size() && m_party.hirelings.at(place)) {
+        auto params = paramsOf(*m_party.hirelings.at(place));
         m_party.hirelings.at(place).reset();
+        logAction(Action::Dismiss, std::move(params));
     }
     if (m_hirelingTalk == place) {
         leaveHouse();
@@ -7129,6 +7156,20 @@ void World::agreeVote() {
     if (all) {
         m_questBits.insert(vote.agreed);
     }
+    logAction(Action::Vote, {{"house", std::int64_t{*m_house}}});
+}
+
+void World::setBeacon(std::size_t caster, std::size_t slot, std::int64_t expires) {
+    const auto& at = m_body.placement;
+    m_party.characters.at(caster).beacons.at(slot) =
+        rules::Character::Beacon{.expires = expires,
+                                 .map = m_file,
+                                 .at = {at.position.x, at.position.y, at.position.z},
+                                 .yaw = at.yaw,
+                                 .picture = {}};
+    logAction(Action::Beacon, {{"character", static_cast<std::int64_t>(caster)},
+                               {"slot", static_cast<std::int64_t>(slot)},
+                               {"way", std::string("set")}});
 }
 
 std::int32_t World::askLost() {
@@ -7286,6 +7327,7 @@ bool World::askPilgrimage(const rules::PilgrimageRules& rules) {
         for (const auto bit : rules.clears) {
             m_questBits.erase(bit);
         }
+        logAction(Action::Pilgrimage);
     }
     return !m_questBits.contains(rules.prayed);
 }
@@ -7479,6 +7521,16 @@ void World::seeFaces(const std::vector<bool>& onScreen) {
         }
         (*seen)[i] = true;
     }
+}
+
+bool World::throwHeld(Vec3 eye, float yaw) {
+    if (!m_held || !throwItem(*m_held, eye, yaw)) {
+        return false;
+    }
+    const std::int64_t number = m_held->number;
+    m_held.reset();
+    logAction(Action::Throw, {{"item", number}});
+    return true;
 }
 
 bool World::throwItem(const rules::CharacterItem& item, Vec3 eye, float yaw) {

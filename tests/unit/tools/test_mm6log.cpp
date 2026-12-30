@@ -1,14 +1,19 @@
+#include "mm6r/data/lod_writer.h"
 #include "mm6r/tools/mm6log.h"
 
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <fstream>
 #include <ostream>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "support/temp_dir.h"
 
 namespace {
 
@@ -55,6 +60,38 @@ TEST_CASE("mm6log: the game's time as a day and an hour") {
     constexpr std::uint64_t kMinute = 256;
     CHECK(mm6r::tools::gameTime(0) == "day 1 00:00");
     CHECK(mm6r::tools::gameTime(kMinute * (24 * 60 + 9 * 60 + 5)) == "day 2 09:05");
+}
+
+TEST_CASE("mm6log: tells of one hired, an item thrown and a beacon in the log of a save") {
+    using mm6r::game::Action;
+    const std::vector<mm6r::game::ActionEntry> entries{
+        {.action = Action::CharacterCreated,
+         .params = {{"character", std::int64_t{1}}, {"name", std::string("Zoltan")}}},
+        {.action = Action::Hire, .params = {{"profession", std::int64_t{6}}, {"price", std::int64_t{100}}}},
+        {.action = Action::Dismiss, .params = {{"profession", std::int64_t{6}}, {"npc", std::int64_t{30}}}},
+        {.action = Action::Throw, .params = {{"item", std::int64_t{42}}}},
+        {.action = Action::Beacon,
+         .params = {{"character", std::int64_t{1}}, {"slot", std::int64_t{2}}, {"way", std::string("set")}}}};
+    std::vector<std::byte> bytes;
+    for (const char c : mm6r::game::writeActionLog(entries)) {
+        bytes.push_back(static_cast<std::byte>(c));
+    }
+    const std::vector<mm6r::data::LodFile> files{{.name = "mm6r-log.jsonl", .bytes = bytes}};
+    const auto save = mm6r::data::writeLod("MMVI", "a test", "chapter", files);
+    REQUIRE(save.ok());
+    const mm6r::test::TempDir dir;
+    dir.write("a.mm6", save.value());
+    // No game there: the numbers stand for the names.
+    const auto data = "--data=" + (dir.path() / "none").string();
+    const auto file = (dir.path() / "a.mm6").string();
+    const std::vector<std::string_view> args{data, file};
+    std::ostringstream out;
+    std::ostringstream err;
+    REQUIRE(mm6r::tools::runLog(args, out, err) == mm6r::tools::kLogOk);
+    CHECK(out.str().find("  Hired 6 for 100 gold\n") != std::string::npos);
+    CHECK(out.str().find("  Dismissed 6 person 30\n") != std::string::npos);
+    CHECK(out.str().find("  Threw 42 away\n") != std::string::npos);
+    CHECK(out.str().find("  Beacon 3 of Zoltan: set\n") != std::string::npos);
 }
 
 TEST_CASE("mm6log: without a save it says how it is used") {

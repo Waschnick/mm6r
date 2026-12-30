@@ -467,7 +467,7 @@ void InGame::clickBeacon(std::size_t slot) {
         return;
     }
     auto& caster = characters[m_beaconCast->caster];
-    auto& set = caster.beacons.at(slot);
+    const auto& set = caster.beacons.at(slot);
     // Recall from an empty slot: nothing (read from the exe).
     if (m_beaconRecall && !set) {
         return;
@@ -478,18 +478,16 @@ void InGame::clickBeacon(std::size_t slot) {
     if (m_beaconRecall) {
         m_recallTo =
             Destination{.map = set->map, .at = Vec3(set->at[0], set->at[1], set->at[2]), .yaw = set->yaw};
+        m_world.logAction(game::Action::Beacon, {{"character", static_cast<std::int64_t>(cast.caster)},
+                                                 {"slot", static_cast<std::int64_t>(slot)},
+                                                 {"way", std::string("recall")}});
     } else {
         // Set, over what was there: where the party stands and faces, for
         // the seconds a level of the mastery, and the picture of the view.
-        const auto& party = m_world.party();
         const auto expires = static_cast<std::int64_t>(m_world.clock().ticks()) +
                              rules::beaconTicks(*m_casting.lloydsBeacon, cast.mastery, cast.level,
                                                 static_cast<std::int64_t>(game::GameClock::kTicksPerMinute));
-        set = rules::Character::Beacon{.expires = expires,
-                                       .map = m_world.mapFile(),
-                                       .at = {party.position.x, party.position.y, party.position.z},
-                                       .yaw = party.yaw,
-                                       .picture = {}};
+        m_world.setBeacon(cast.caster, slot, expires);
         m_beaconShot = BeaconShot{.character = cast.caster, .slot = slot, .expires = expires};
         render::Renderer::captureScene();
     }
@@ -8445,16 +8443,16 @@ void InGame::streetWay(Choice::Street way) {
     reactSelected(rules::reactionNamed(m_portraits, "bribed"));
 }
 
-bool InGame::payToHire(std::uint32_t number) {
+std::optional<int> InGame::priceToHire(std::uint32_t number) {
     const auto say = [this](std::string words) {
         m_message = std::move(words);
         m_messageSeconds = kTalkSeconds;
     };
-    // Not with both places taken; paid first.
+    // Not with both places taken.
     auto& party = m_world.roster();
     if (std::ranges::all_of(party.hirelings, [](const auto& hired) { return hired.has_value(); })) {
         say(std::string(m_maps->text().at(kPartyFullText)));
-        return false;
+        return std::nullopt;
     }
     const auto* profession = m_maps->professions().find(number);
     const int price = profession != nullptr ? rules::hirePrice(m_hirelings, number, profession->joinCost) : 0;
@@ -8463,11 +8461,10 @@ bool InGame::payToHire(std::uint32_t number) {
     if (party.gold < price) {
         say(std::string(m_maps->text().at(kNoGoldText)));
         reactSelected(rules::reactionNamed(m_portraits, "noGold"));
-        return false;
+        return std::nullopt;
     }
-    party.gold -= price;
     reactSelected(rules::reactionNamed(m_portraits, "hired"));
-    return true;
+    return price;
 }
 
 void InGame::hirelingActs() {
@@ -8726,8 +8723,9 @@ void InGame::hire(Choice::Hire step) {
             m_streetJoining = true;
             m_choice = 0;
             say(joinWords(person->name, person->profession, m_joinBenefit));
-        } else if (step == Choice::Hire::Take && payToHire(person->profession)) {
-            (void)m_world.hireStreetTalked(); // they leave the map (read from the exe)
+        } else if (const auto price =
+                       step == Choice::Hire::Take ? priceToHire(person->profession) : std::nullopt) {
+            (void)m_world.hireStreetTalked(*price); // they leave the map (read from the exe)
             m_streetJoining = false;
             m_message.clear();
             m_messageSeconds = 0.0f;
@@ -8775,11 +8773,12 @@ void InGame::hire(Choice::Hire step) {
         return;
     }
     // Hire: then they leave the house.
-    if (!payToHire(npc.profession)) {
+    const auto price = priceToHire(npc.profession);
+    if (!price) {
         return;
     }
     (void)m_world.hire(
-        {.name = npc.name, .picture = npc.picture, .profession = npc.profession, .npc = npc.number});
+        {.name = npc.name, .picture = npc.picture, .profession = npc.profession, .npc = npc.number}, *price);
     m_joining = 0;
     m_person = Choice::kNobody;
     m_choice = 0;
@@ -10188,9 +10187,7 @@ bool InGame::handleEvent(const platform::Event& event) {
                 takeGold();
             } else if (const auto cell = m_shopView->cellAt(m_pointer); cell && held) {
                 // The item in the hand back into the chest (read from the exe).
-                if (m_world.putIntoChest(*held)) {
-                    held.reset();
-                }
+                (void)m_world.putHeldIntoChest();
             } else if (cell && (event.modifiers & platform::kModShift) != 0) {
                 (void)takeIntoBag(*cell); // straight into the selected character's bag
             } else if (cell) {
@@ -10493,7 +10490,6 @@ core::Result<void> InGame::update(float seconds) {
     if (const auto turn = m_world.turnOf(); turn && m_world.selected() != *turn) {
         m_world.select(*turn);
     }
-    auto& held = m_world.held();
     stepSaves();
     stepLoad(seconds);
     // The world waits behind the screens before the game.
@@ -10741,9 +10737,8 @@ core::Result<void> InGame::update(float seconds) {
         }
         // With an item in the hand a click that does nothing else throws it
         // towards the pointer (the exe's).
-        if (!taken && held &&
-            m_world.throwItem(*held, m_camera.position, std::atan2(direction.y, direction.x))) {
-            held.reset();
+        if (!taken) {
+            (void)m_world.throwHeld(m_camera.position, std::atan2(direction.y, direction.x));
         }
     }
     mark("click");

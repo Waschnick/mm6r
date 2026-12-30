@@ -57,5 +57,12 @@
   "prison": "The party was put in prison",
   "learnSpell": "{character} learnt {spell} from a book",
   "bounty": "Bounty hunt in {house}: {kind} ({answer})",
-  "mix": "{character} mixed {poured} into {into}: [{item}]{spoilt}"
+  "mix": "{character} mixed {poured} into {into}: [{item}]{spoilt}",
+  "hire": "Hired {profession}[ {npc}] for {price} gold",
+  "dismiss": "Dismissed {profession}[ {npc}]",
+  "throw": "Threw {item} away",
+  "intoChest": "Put {item} into a chest",
+  "pilgrimage": "Asked about the pilgrimage of the month",
+  "vote": "{house} agreed",
+  "beacon": "Beacon {slot} of {character}: {way}"
 }

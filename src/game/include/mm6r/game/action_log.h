@@ -78,6 +78,13 @@ enum class Action : std::uint8_t {
     LearnSpell,    // a character learnt a spell from a book
     Bounty,        // a town hall gave a bounty hunt, paid one, or had none
     Mix,           // a character mixed two potions, into one or a burst
+    Hire,          // one of a house or the street hired
+    Dismiss,       // a hireling sent away
+    Throw,         // the item in the hand thrown
+    IntoChest,     // the item in the hand put into a chest
+    Pilgrimage,    // the Seer named the shrine of a new month
+    Vote,          // a stable agreed
+    Beacon,        // a character set a beacon or went back to one
 };
 
 // One parameter's value: a number, a name, or several numbers.

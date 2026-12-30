@@ -20,6 +20,7 @@
 #include <ostream>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -578,6 +579,118 @@ struct InGameCheck {
     std::string asksSeer() {
         game->pick({.event = rules.pilgrimage.topic});
         return game->m_message;
+    }
+    // The names of the entries `act` adds to the log of the actions, or what
+    // it changed of the party with none.
+    template <typename Act>
+    std::vector<std::string> logs(const Act& act) {
+        world().logAction(game::Action::Joined);
+        const auto before = world().loggedTotal();
+        act();
+        if (auto missed = world().unloggedChanges(); !missed.empty()) {
+            return missed;
+        }
+        std::vector<std::string> out;
+        const auto entries = world().actionLog().entries();
+        for (const auto& entry : entries.last(world().loggedTotal() - before)) {
+            out.emplace_back(game::actionInfo(entry.action).name);
+        }
+        return out;
+    }
+    // The left button pressed and let go at `at`, a frame after it.
+    void clicksAt(Vec2 at) {
+        game->m_pointer = at;
+        for (const auto type : {platform::Event::Type::MouseDown, platform::Event::Type::MouseUp}) {
+            platform::Event event;
+            event.type = type;
+            event.position = at;
+            event.button = platform::MouseButton::Left;
+            (void)game->handleEvent(event);
+        }
+        step();
+    }
+    void draws() {
+        game->draw({640, 480});
+        render::Renderer::endFrame();
+    }
+    void holds(std::int32_t number) { world().held() = rules::CharacterItem{.number = number}; }
+    // An event of the map that opens a chest run, again after a trap.
+    void opensChest() {
+        const auto script = game->m_maps->script(world().mapFile().substr(0, world().mapFile().find('.')));
+        REQUIRE(script.ok());
+        for (int i = 0; i < 3 * 2000 && world().openedChest() == nullptr; ++i) {
+            const auto event = static_cast<std::uint16_t>((i / 3) + 1);
+            if (std::ranges::any_of(script.value().events.event(event), [](const auto& step) {
+                    return step.op == static_cast<std::uint8_t>(data::EvtOp::OpenChest);
+                })) {
+                world().runEvent(event);
+            }
+        }
+        REQUIRE(world().openedChest() != nullptr);
+        step();
+        draws();
+    }
+    // What is in the hand clicked into the open chest.
+    void clicksIntoChest() {
+        constexpr float kPixels = 8.0f;
+        for (float y = 0.0f; y < 480.0f && world().held(); y += kPixels) {
+            for (float x = 0.0f; x < 640.0f && world().held(); x += kPixels) {
+                if (game->m_shopView->cellAt({x, y})) {
+                    clicksAt({x, y});
+                }
+            }
+        }
+    }
+    // The first of the street who asks for gold hired.
+    void hiresOfTheStreet() {
+        for (std::size_t i = 0; i < world().monsters().size(); ++i) {
+            const auto* person = world().streetPerson(i);
+            const auto* profession =
+                person != nullptr ? game->m_maps->professions().find(person->person.profession) : nullptr;
+            if (profession != nullptr && profession->joinCost > 0 && world().talkToStreet(i)) {
+                game->pick({.hire = InGame::Choice::Hire::Take});
+                return;
+            }
+        }
+        FAIL("no one of the street to hire");
+    }
+    // The first who may be hired in a house of the map, hired there.
+    void hiresInHouse() {
+        const auto script = game->m_maps->script(world().mapFile().substr(0, world().mapFile().find('.')));
+        REQUIRE(script.ok());
+        for (std::uint16_t event = 1; event < 2000; ++event) {
+            const auto& steps = script.value().events.event(event);
+            if (!std::ranges::any_of(steps, [](const auto& step) {
+                    return step.op == static_cast<std::uint8_t>(data::EvtOp::SpeakInHouse);
+                })) {
+                continue;
+            }
+            world().runEvent(event);
+            const auto people = world().house() != nullptr ? game->persons() : decltype(game->persons()){};
+            for (std::size_t p = 0; p < people.size(); ++p) {
+                if (people[p].npc != nullptr && people[p].npc->joins) {
+                    game->choosePerson(p);
+                    game->pick({.hire = InGame::Choice::Hire::Take});
+                    return;
+                }
+            }
+            world().leaveHouse();
+        }
+        FAIL("no one in a house to hire");
+    }
+    void dismisses(std::size_t place) {
+        world().talkToHireling(place);
+        game->pick({.hire = InGame::Choice::Hire::Dismiss});
+    }
+    void votes() { game->pick({.agrees = true}); }
+    // Lloyd's Beacon cast, and a click on its first place, to set or recall.
+    void beacon(bool recall) {
+        act();
+        REQUIRE(cast(casting().lloydsBeacon->spell, {}, {}));
+        REQUIRE(game->m_beaconCast.has_value());
+        game->m_beaconRecall = recall;
+        world().logAction(game::Action::Joined); // the cast itself is not it
+        game->clickBeacon(0);
     }
     // The first character's skill at Basic raised with `points`: its level
     // and the points left.
@@ -1396,6 +1509,81 @@ TEST_CASE("game: training takes a week once a visit, and everyone may train toge
     check.enters(kHall);
     check.train();
     CHECK(world.clock().day() == after + 8);
+}
+
+TEST_CASE("game: what the party throws, puts away, hires, votes, asks the Seer and marks is in the log" *
+          doctest::skip(!mm6r::test::hasData())) {
+    const auto dir = *mm6r::test::dataPath();
+    const auto rules = mm6r::rules::loadRuleset(std::filesystem::path(MM6R_RULES_DIR), "mm6");
+    REQUIRE(rules.ok());
+    auto catalog = mm6r::assets::AssetCatalog::open(dir);
+    REQUIRE(catalog.ok());
+    catalog.value().setOwnImages(std::filesystem::path(MM6R_UI_DIR) / "images");
+    const auto maps = mm6r::game::LodMapSource::open(dir);
+    REQUIRE(maps.ok());
+    const auto renderer = mm6r::render::Renderer::createWithoutWindow({640, 480});
+    REQUIRE(renderer.ok());
+    const auto& r = rules.value();
+    const auto begin = [&](const std::string& map) {
+        mm6r::render::Renderer::endFrame();
+        auto newGame = r.newGame;
+        newGame.map = map;
+        auto game = InGame::start(catalog.value(), maps.value(), r, newGame, InGame::Opening::Create);
+        REQUIRE(game.ok());
+        game.value()->setInvulnerable(true);
+        InGameCheck::play(*game.value());
+        InGameCheck check{.rules = r, .game = std::move(game).value(), .met = {}};
+        check.ready(r.casting.lloydsBeacon->spell, mm6r::rules::Mastery::Basic);
+        check.world().roster().gold = 100000;
+        return check;
+    };
+    const auto has = [](const std::vector<std::string>& names, std::string_view name) {
+        return std::ranges::find(names, name) != names.end();
+    };
+
+    auto outdoors = begin("oute2.odm");
+    auto& world = outdoors.world();
+    outdoors.draws();
+    outdoors.holds(1);
+    CHECK(has(outdoors.logs([&] { outdoors.clicksAt({320.0f, 60.0f}); }), "throw")); // at the sky
+    CHECK_FALSE(world.held().has_value());
+
+    const auto hired = [&](const auto& hires) {
+        const auto gold = world.roster().gold;
+        CHECK(has(outdoors.logs(hires), "hire"));
+        CHECK(world.roster().gold < gold);
+        REQUIRE(world.roster().hirelings[0].has_value());
+        CHECK(has(outdoors.logs([&] { outdoors.dismisses(0); }), "dismiss"));
+        CHECK_FALSE(world.roster().hirelings[0].has_value());
+    };
+    hired([&] { outdoors.hiresOfTheStreet(); });
+    hired([&] { outdoors.hiresInHouse(); });
+    world.leaveHouse();
+
+    CHECK(has(outdoors.logs([&] { (void)outdoors.asksSeer(); }), "pilgrimage"));
+
+    outdoors.beacon(false);
+    CHECK(world.unloggedChanges().empty());
+    REQUIRE(outdoors.who(0).beacons[0].has_value());
+    CHECK(mm6r::game::actionInfo(world.actionLog().entries().back().action).name == "beacon");
+    outdoors.beacon(true);
+    CHECK(world.unloggedChanges().empty());
+
+    auto stable = begin("oute3.odm");
+    const auto& vote = r.story.vote;
+    auto bits = stable.world().questBits();
+    bits.insert(vote.asked);
+    stable.world().setQuestBits(bits);
+    stable.enters(vote.firstHouse);
+    REQUIRE(stable.world().asksVote());
+    CHECK(has(stable.logs([&] { stable.votes(); }), "vote"));
+
+    auto indoors = begin("t2.blv");
+    indoors.opensChest();
+    indoors.holds(1);
+    CHECK(has(indoors.logs([&] { indoors.clicksIntoChest(); }), "intoChest"));
+    CHECK_FALSE(indoors.world().held().has_value());
+    CHECK(indoors.world().openedChest() != nullptr);
 }
 
 TEST_CASE(

@@ -94,6 +94,13 @@ const std::vector<ActionInfo>& infos() {
         {.action = Action::LearnSpell, .name = "learnSpell", .params = {"character", "spell", "item"}},
         {.action = Action::Bounty, .name = "bounty", .params = {"house", "kind", "answer"}},
         {.action = Action::Mix, .name = "mix", .params = {"character", "poured", "into", "item", "spoilt"}},
+        {.action = Action::Hire, .name = "hire", .params = {"profession", "npc", "price"}},
+        {.action = Action::Dismiss, .name = "dismiss", .params = {"profession", "npc"}},
+        {.action = Action::Throw, .name = "throw", .params = {"item"}},
+        {.action = Action::IntoChest, .name = "intoChest", .params = {"item"}},
+        {.action = Action::Pilgrimage, .name = "pilgrimage", .params = {}},
+        {.action = Action::Vote, .name = "vote", .params = {"house"}},
+        {.action = Action::Beacon, .name = "beacon", .params = {"character", "slot", "way"}},
     };
     return table;
 }

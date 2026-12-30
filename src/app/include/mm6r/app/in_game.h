@@ -458,9 +458,9 @@ private:
     [[nodiscard]] std::string joinWords(std::string_view name, std::uint32_t number, bool benefit) const;
     // The hireling talked to from the bar, else the one of the street; null if neither.
     [[nodiscard]] const game::Hireling* talkedPerson() const;
-    // Paying to hire one of profession `number`: false, said why, with both places
-    // taken or without the gold.
-    bool payToHire(std::uint32_t number);
+    // What hiring one of profession `number` costs: nullopt, said why, with both
+    // places taken or without the gold.
+    std::optional<int> priceToHire(std::uint32_t number);
     void hire(Choice::Hire step);
     // Those with the party whose faces the bar shows: its hirelings (their
     // place), then those events put with it.

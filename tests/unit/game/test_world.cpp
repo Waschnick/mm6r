@@ -2094,6 +2094,73 @@ TEST_CASE("World throws an item from the hand: it flies, comes to rest and lies 
     CHECK_FALSE(world.throwItem({.number = 7}, {0.0f, 0.0f, 160.0f}, 0.0f));
 }
 
+namespace {
+
+// The last entry of the log of the actions, by its name; what changed of the
+// party without one, if anything did.
+std::string lastLogged(const World& world) {
+    if (const auto missed = world.unloggedChanges(); !missed.empty()) {
+        return "not logged: " + missed.front();
+    }
+    const auto entries = world.actionLog().entries();
+    return entries.empty() ? std::string() : std::string(mm6r::game::actionInfo(entries.back().action).name);
+}
+
+} // namespace
+
+TEST_CASE("World: an item that leaves the hand, thrown or into a chest, has its entry in the log") {
+    FakeMaps maps;
+    maps.itemTable = mm6r::data::ItemTable::parse(
+        mm6r::data::TabTable::parse("42\tbow1\tLongbow\t100\t\t\t\t\t\t\tBow\t12\r\n", "ITEMS.TXT").value());
+    maps.objectKinds = objectKind(12);
+    maps.indoorMap = doorRoom(0);
+    maps.indoorMap.state.chests = {mm6r::data::DlvChest{}};
+    std::vector<std::byte> bytes;
+    addRecord(bytes, 9, 0, mm6r::data::EvtOp::OpenChest, {0});
+    maps.scripts.emplace_back(
+        "d01", mm6r::game::MapScript{.events = mm6r::data::EvtScript::parse(bytes, "d01.evt").value(),
+                                     .strings = {}});
+    World world(maps, kTravel);
+    REQUIRE(world.enter("d01.blv", {}).ok());
+    // No bag has room for the bow; the chest has.
+    bool roomy = false;
+    world.setItemShapes([&roomy](std::int32_t number) {
+        return number == 42 && !roomy ? mm6r::rules::ItemShape{.columns = 99, .rows = 99}
+                                      : mm6r::rules::ItemShape{};
+    });
+    const mm6r::rules::CharacterItem bow{.number = 42};
+    world.held() = bow;
+    world.logAction(mm6r::game::Action::Joined);
+    // Put away for another: thrown, as no bag takes it.
+    world.takeInHand({.number = 7});
+    REQUIRE(world.groundItems().size() == 1);
+    REQUIRE(world.actionLog().entries().size() == 2);
+    CHECK(mm6r::game::actionInfo(world.actionLog().entries()[1].action).name == "throw");
+    CHECK(world.actionLog().entries()[1].changes.size() == 1); // the bow gone, the other not there yet
+    roomy = true;
+    world.held() = bow;
+    world.logAction(mm6r::game::Action::Joined);
+    world.runEvent(9);
+    REQUIRE(world.openedChest() != nullptr);
+    world.takeInHand({.number = 7});
+    REQUIRE(world.openedChest()->items.size() == 1);
+    CHECK(mm6r::game::actionInfo(world.actionLog().entries().back().action).name == "intoChest");
+    CHECK(world.actionLog().entries().back().changes.size() == 1);
+    // By a click of the player's.
+    world.held() = bow;
+    world.logAction(mm6r::game::Action::Joined);
+    REQUIRE(world.putHeldIntoChest());
+    CHECK_FALSE(world.held().has_value());
+    CHECK(lastLogged(world) == "intoChest");
+    world.held() = bow;
+    world.logAction(mm6r::game::Action::Joined);
+    REQUIRE(world.throwHeld({0.0f, 0.0f, 160.0f}, 0.0f));
+    CHECK_FALSE(world.held().has_value());
+    CHECK(lastLogged(world) == "throw");
+    CHECK_FALSE(world.throwHeld({0.0f, 0.0f, 160.0f}, 0.0f));
+    CHECK_FALSE(world.putHeldIntoChest());
+}
+
 TEST_CASE("game: the items on the ground of New Sorpigal" * doctest::skip(!mm6r::test::hasData())) {
     const auto maps = mm6r::game::LodMapSource::open(*mm6r::test::dataPath());
     REQUIRE(maps.ok());
@@ -3636,6 +3703,23 @@ TEST_CASE("World::hire takes two hirelings, the exe's places; one hired is no lo
     CHECK(world.house() == nullptr);
     CHECK_FALSE(world.isHired(noah));
     CHECK(world.hire({.name = "Third", .picture = 1, .profession = 1, .npc = 0}));
+}
+
+TEST_CASE("World: one hired and one dismissed have their entries in the log") {
+    const FakeMaps maps;
+    World world(maps, kTravel);
+    world.roster().gold = 300;
+    world.logAction(mm6r::game::Action::Joined);
+    REQUIRE(world.hire({.name = "Erin", .picture = 117, .profession = 6, .npc = 30}, 100));
+    CHECK(lastLogged(world) == "hire");
+    CHECK(world.roster().gold == 200);
+    CHECK(world.actionLog().entries().back().changes.at("gold") == 200);
+    world.dismiss(0);
+    CHECK(lastLogged(world) == "dismiss");
+    // No one there: no fact.
+    const auto entries = world.actionLog().entries().size();
+    world.dismiss(0);
+    CHECK(world.actionLog().entries().size() == entries);
 }
 
 TEST_CASE("World: the people of the street are talked to on a click, and one hired leaves the map") {
@@ -7608,6 +7692,46 @@ TEST_CASE("World: the stables agree one by one, the last for all") {
     world.agreeVote();
     CHECK(world.hasQuestBit(155));
     CHECK(world.hasQuestBit(117));
+}
+
+TEST_CASE("World: a beacon is set where the party stands, its entry with the points spent on it") {
+    const FakeMaps maps;
+    World world(maps, kTravel);
+    REQUIRE(
+        world.enter("oute3.odm", mm6r::game::Placement{.position = {10.0f, 20.0f, 0.0f}, .yaw = 1.0f}).ok());
+    auto& caster = world.roster().characters[1];
+    caster.spellPoints = 50;
+    world.logAction(mm6r::game::Action::Joined);
+    caster.spellPoints -= 30;
+    world.setBeacon(1, 2, 5000);
+    CHECK(lastLogged(world) == "beacon");
+    CHECK(world.actionLog().entries().back().changes ==
+          mm6r::game::PartyState{{"c1.beacon.2.expires", 5000}, {"c1.sp", 20}});
+    REQUIRE(caster.beacons[2].has_value());
+    CHECK(caster.beacons[2]->map == "oute3.odm");
+    CHECK(caster.beacons[2]->at[0] == doctest::Approx(world.party().position.x));
+    CHECK(caster.beacons[2]->yaw == doctest::Approx(1.0f));
+}
+
+TEST_CASE("World: a stable's vote and the month's pilgrimage have their entries in the log") {
+    const auto maps = storyMaps();
+    World world(maps, kTravel);
+    world.setStory(mm6Ruleset().story, storyMapOf);
+    REQUIRE(world.enter("oute3.odm", {}).ok());
+    world.runEvent(48);
+    const auto& pilgrimage = mm6Ruleset().pilgrimage;
+    world.setQuestBits({116, pilgrimage.prayed});
+    world.clock().setTicks(1000);
+    world.logAction(mm6r::game::Action::Joined);
+    world.agreeVote();
+    REQUIRE(world.hasQuestBit(147));
+    CHECK(lastLogged(world) == "vote");
+    CHECK(world.askPilgrimage(pilgrimage));
+    CHECK(lastLogged(world) == "pilgrimage");
+    // Asked again the same month nothing changes: no fact.
+    const auto entries = world.actionLog().entries().size();
+    CHECK(world.askPilgrimage(pilgrimage));
+    CHECK(world.actionLog().entries().size() == entries);
 }
 
 TEST_CASE("World: the Seer gives back what was lost, one at a time") {
