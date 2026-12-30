@@ -72,7 +72,8 @@ Surroundings flat(float height) {
 }
 
 // A floor at height 0 where `there`, and nothing at all elsewhere.
-Surroundings floorWhere(const std::function<bool(Vec3)>& there) {
+template <typename There>
+Surroundings floorWhere(There there) {
     return {.ground = [there](Vec3 p) -> std::optional<Ground> {
                 if (!there(p)) {
                     return std::nullopt;
