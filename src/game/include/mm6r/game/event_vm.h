@@ -84,7 +84,7 @@ public:
 
 private:
     State run();
-    // Index in m_event of the first record of step `step`; nullopt if none.
+    // Index in m_event of the record step `step` runs, its first but a Hint or MazeInfo; nullopt if none.
     [[nodiscard]] std::optional<std::size_t> find(std::uint8_t step) const;
     // Moves to step `step`; false (and counted) if the event lacks it.
     bool jump(std::uint8_t step);

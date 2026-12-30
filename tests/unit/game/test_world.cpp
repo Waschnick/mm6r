@@ -3432,6 +3432,26 @@ TEST_CASE("game: with GrayFace's patch, Silver Cove's two alike buildings lead t
     CHECK(of(406) == 1);
 }
 
+TEST_CASE("game: a door whose event names two houses under one step leads to the first" *
+          doctest::skip(!mm6r::test::hasData())) {
+    const auto maps = mm6r::game::LodMapSource::open(*mm6r::test::dataPath());
+    REQUIRE(maps.ok());
+    World world(maps.value(), kTravel);
+    world.clock().setTime(0, 12.0f);
+    REQUIRE(world.enter("outa2.odm", {}).ok());
+    world.runEvent(65); // houses 226 and 227
+    REQUIRE(world.house() != nullptr);
+    CHECK(world.house()->number == 226);
+    REQUIRE(world.enter("outc3.odm", {}).ok());
+    world.runEvent(68); // houses 352 and 353
+    REQUIRE(world.house() != nullptr);
+    CHECK(world.house()->number == 352);
+    REQUIRE(world.enter("outd3.odm", {}).ok());
+    world.runEvent(71); // houses 427 and 432
+    REQUIRE(world.house() != nullptr);
+    CHECK(world.house()->number == 427);
+}
+
 TEST_CASE("game: the topics of New Sorpigal's tavern about quests, for a party just started" *
           doctest::skip(!mm6r::test::hasData())) {
     const auto maps = mm6r::game::LodMapSource::open(*mm6r::test::dataPath());
